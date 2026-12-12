@@ -21,3 +21,9 @@ Generate deterministic test inputs with `python3 validation/mountora-fixtures.py
 Keep the working key outside GitHub and CI. Keep an encrypted portable backup and its passphrase separately. Test restoration read-only and sign a disposable message with the recovered key. A same-Mac backup does not cover loss of the Mac. Move a verified encrypted copy to owner-approved off-device storage when available.
 
 During planned rotation, ship a reviewed update signed by the existing trusted key that embeds the new public key, or distribute the new trust root through the official manual channel. For loss, restore the backup or recover trust by manual reinstall. For suspected compromise, stop signed publication, remove affected updater assets, issue a public notice after approval and distribute a clean trust root through the official manual channel. Never accept a key from unsigned release metadata.
+
+## Download links
+
+Authorized GitHub release events trigger **Prepare download links**. It checks the official prerelease, asset IDs, signed metadata and checksums, then generates README and Pages patches. It has read-only permissions. Apply the patches through normal review so required checks remain in place. On withdrawal remove the affected asset immediately, run the generated patch through review, and verify the live links. It never promotes an older historical release. Installer and MIT source ZIP links stay separate. If the signing key rotates or the compatibility floor changes, review the link-preparation tool before the next release.
+
+The repository social card is `docs/website/social-preview.png`. Use it in GitHub's social preview settings. The download guide shows an actual installer screenshot from an empty isolated store.

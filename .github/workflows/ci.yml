@@ -12,6 +12,8 @@ jobs:
           persist-credentials: false
       - name: Offline regression and static analysis
         run: sh validation/public-ci.sh
+      - name: Verify release-link generation
+        run: python3 -B validation/test-public-downloads.py
       - name: Build artwork-free mock candidate
         run: |
           mkdir "$RUNNER_TEMP/mountora-mock"

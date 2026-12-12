@@ -1,0 +1,31 @@
+name: Prepare download links
+on:
+  release:
+    types: [published, edited, unpublished, deleted]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: macos-26
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: codex/m13b-pages
+          path: release-pages
+          persist-credentials: false
+      - name: Generate reviewed link changes
+        run: |
+          python3 -B scripts/sync-public-downloads.py "$GITHUB_EVENT_PATH" README.md release-pages/docs
+          mkdir "$RUNNER_TEMP/link-patches"
+          git diff -- README.md > "$RUNNER_TEMP/link-patches/readme.patch"
+          git -C release-pages diff -- docs/index.html docs/guide.html > "$RUNNER_TEMP/link-patches/pages.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: download-link-patches
+          path: ${{ runner.temp }}/link-patches
+          retention-days: 3
