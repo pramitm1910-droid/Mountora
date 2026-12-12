@@ -16,7 +16,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <title>Guide and support — Mountora</title>
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/site.css?v=studio-paper-4">
+  <link rel="stylesheet" href="assets/site.css?v=open-beta-2">
   <script src="assets/site.js?v=studio-paper-4" defer></script>
 </head>
 <body>
@@ -24,7 +24,7 @@
   <header class="header">
     <div class="wrap bar">
       <a class="brand" href="./"><img src="assets/mark.svg" width="36" height="36" alt="">Mountora</a>
-      <nav aria-label="Main navigation"><a href="./#features">Walkthrough</a><a href="guide.html" aria-current="page">Guide</a><a href="#support">Support</a></nav>
+      <nav aria-label="Main navigation"><a href="./#features">Walkthrough</a><a href="guide.html" aria-current="page">Guide</a><a href="#support">Support</a><a class="github-nav" href="https://github.com/pramitm1910-droid/Mountora"><img width="16" height="16" src="assets/github-mark.svg" alt="">GitHub</a></nav>
       <div class="header-actions">
         <button class="theme" type="button" hidden aria-label="Appearance: light. Change appearance." title="Change appearance"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#theme"/></svg></button>
         <a class="button small primary" href="./#download">Download</a>
@@ -36,35 +36,35 @@
     <div class="wrap guide-grid">
       <nav class="guide-nav" aria-label="On this page"><strong>On this page</strong><a href="#installation">Installation</a><a href="#compatibility">Compatibility</a><a href="#documentation">Browse in Finder</a><a href="#troubleshooting">Troubleshooting</a><a href="#faq">FAQ</a><a href="#privacy">Privacy</a><a href="#support">Support</a><a href="#security">Security reporting</a></nav>
       <div class="guide-content">
-        <section id="installation"><h2>Install the open beta</h2><p>Mountora 0.2 (build 3), distributed as v0.1.0-beta.1, is ad hoc signed and unnotarized. Independent clean-Mac installation validation of the final Mountora build is pending. Back up important files and begin with disposable copies.</p>
-          <ol><li>Download the <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.1/Mountora-Beta-Installer.zip">installer ZIP</a> and <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.1/SHA256SUMS">SHA256SUMS</a> into the same folder. In Terminal, open that folder (for example, <code>cd ~/Downloads</code>) and run <code>shasum -a 256 -c SHA256SUMS</code>. Expect <code>Mountora-Beta-Installer.zip: OK</code>. The expected installer digest is <code style="overflow-wrap:anywhere">5884bacc2b012162a11f62d20982e92bfd1b331a6ed2d0d3a8ad6f5018bea068</code>. Stop if verification fails.</li>
+        <section id="installation"><h2>Install the open beta</h2><p>Mountora 0.2.4 (build 7), distributed as v0.1.0-beta.2, is ad hoc signed and unnotarized. Independent clean-Mac installation validation of the final Mountora build is pending. Back up important files and begin with disposable copies.</p><p class="build-warning"><strong>Build 3 was withdrawn.</strong> Stop transfers on that build and keep your originals. <a href="https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.1">Read the integrity warning</a>.</p>
+          <ol><li>Download the <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.2/Mountora-Beta-Installer.zip">installer ZIP</a> and <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.2/SHA256SUMS">SHA256SUMS</a> into the same folder. In Terminal, open that folder (for example, <code>cd ~/Downloads</code>) and run <code>shasum -a 256 Mountora-Beta-Installer.zip</code>. Compare the result with the installer entry in SHA256SUMS. The expected digest is <code style="overflow-wrap:anywhere">0e38b5f62a940f542822d1abe0eec409319f4a8d95f82a6d30d5621407beb988</code>. Stop if verification fails.</li>
           <li>Expand the ZIP in Finder and double-click Mountora-Beta-Installer. If macOS blocks it because the developer cannot be verified, and you trust this verified download, open <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> for this specific app. Confirm Open when prompted. Keep Gatekeeper enabled. Stop on malware, damage or managed-policy warnings. <a href="https://support.apple.com/en-us/102445">Apple’s instructions</a></li>
           <li>Disconnect Android and quit any previous beta. Select the install or upgrade action in the installer, then <strong>Open Menu Bar Beta</strong>. If the menu bar app separately prompts for approval, use the same app-specific procedure. Connect your unlocked phone and select File Transfer.</li></ol>
           <h3>Uninstall or recover</h3><p>Finish transfers, eject the phone in Finder, unplug it and quit Mountora. Reopen this installer. Choose <strong>Rollback</strong> to return to a retained previous version if available, or <strong>Uninstall</strong> to deactivate the beta. After uninstall, <strong>Restore Candidate</strong> can reactivate a retained recovery copy. Reopen the menu bar app after restoration. Restore damaged user files from your own backup.</p></section>
         <section id="compatibility"><h2>Compatibility</h2>
           <p>Mountora supports compatible Android devices using USB File Transfer (MTP). Tested on selected Android devices. Compatibility with additional models is being evaluated during the public beta.</p>
           <dl class="requirements"><div><dt>Android</dt><dd>A phone that exposes storage through USB File Transfer (MTP).</dd></div><div><dt>Cable</dt><dd>A data-capable USB cable. Start with a direct connection to the Mac.</dd></div><div><dt>Mac</dt><dd>Apple silicon and macOS 26 or later.</dd></div></dl>
-          <h3>Previous physical device testing</h3>
+          <h3>Build 7 physical device testing</h3>
           <p>These checks used a Mac running macOS 26.6.2.</p>
           <ul>
-            <li><strong>Samsung Galaxy S24 FE (SM-S721B)</strong>. Automatic mounting and Finder browsing.</li>
-            <li><strong>OPPO F25 Pro 5G (CPH2603)</strong>. Finder browsing and a 512 KiB write, rename and verified readback.</li>
+            <li><strong>Samsung Galaxy S24 FE (SM-S721B)</strong>. SHA-256 verified Finder MKV copies and a recognizable Finder location.</li>
+            <li><strong>OPPO CPH2603</strong>. SHA-256 verified Finder MKV copies and a 4,294,967,282-byte transfer through the bundled WebDAV service at 34.2 MiB/s up and 27.8 MiB/s down over USB 2.0.</li>
           </ul>
           <p>Independent clean-Mac installation validation of the final Mountora build is pending.</p>
           <p>Report your Android device model, macOS version and any issues you encountered. <a href="#support">Send compatibility feedback</a>.</p>
         </section>
-        <section id="documentation"><h2>Browse in Finder</h2><ol><li>Unlock your phone and connect it to your Mac by USB.</li><li>Select <strong>File Transfer</strong> in Android’s USB options. Approve access to phone data if prompted and you trust the Mac.</li><li>Open Finder and check <strong>Locations</strong>. Browse available Android storage and copy a file to a local folder. The device label can vary.</li><li>Wait for copies to finish. Eject in Finder when available, then unplug.</li></ol></section>
+        <section id="documentation"><h2>Browse in Finder</h2><p>On USB 2.0, median warm navigation within an open Finder window was 179 ms on Samsung and 273 ms on OPPO. Opening a new window was slower.</p><ol><li>Unlock your phone and connect it to your Mac by USB.</li><li>Select <strong>File Transfer</strong> in Android’s USB options. Approve access to phone data if prompted and you trust the Mac.</li><li>Open Finder and check <strong>Locations</strong>. Browse available Android storage and copy a file to a local folder. The device label can vary.</li><li>Wait for copies to finish. Eject in Finder when available, then unplug.</li></ol></section>
         <section id="troubleshooting"><h2>Troubleshooting</h2>
           <details><summary>The phone only charges</summary><p>Try a known data-capable cable and a direct USB port. Unlock the phone, open its USB notification or settings, and select File Transfer. Confirm the data-access prompt if it appears.</p></details>
           <details><summary>Finder shows no device or storage</summary><p>Keep the phone unlocked while connecting. Wait a moment and check Finder’s sidebar and Locations. Close other apps using Android File Transfer, then reconnect when idle. Use the device’s normal USB permissions prompts.</p></details>
-          <details><summary>A transfer stalls or the connection drops</summary><p>Cancel the stalled copy and wait for it to stop. If Finder offers Eject, use it. Disconnect, reconnect while unlocked, select File Transfer, and retry a smaller copy. Automatic recovery is still in development.</p></details>
+          <details><summary>A transfer stalls or the connection drops</summary><p>Cancel the stalled copy and wait for it to stop. If Finder offers Eject, use it. Disconnect, reconnect while unlocked, select File Transfer, then inspect the destination. Keep the original and verify both sides by SHA-256 before retrying or removing a copy. Automatic resume is unsupported.</p></details>
           <details><summary>macOS blocks launch or asks for approval</summary><p>Keep Gatekeeper and other macOS protections enabled. Use the approved release and its installation guide. If macOS still blocks launch, stop and check the project’s support guidance.</p></details>
         </section>
         <section id="faq"><h2>FAQ</h2>
-          <details><summary>Will Mountora work with my phone and Mac?</summary><p>Mountora supports compatible Android devices using USB File Transfer (MTP). Tested on selected Android devices. Compatibility with additional models is being evaluated during the public beta. You need Apple silicon and macOS 26 or later.</p><p>Previous physical tests covered the Samsung Galaxy S24 FE (SM-S721B) and OPPO F25 Pro 5G (CPH2603). Independent clean-Mac installation validation of the final Mountora build is pending. <a href="#compatibility">See the test results</a>.</p><p>Report your Android device model, macOS version and any issues you encountered. <a href="#support">Send compatibility feedback</a>.</p></details>
+          <details><summary>Will Mountora work with my phone and Mac?</summary><p>Mountora supports compatible Android devices using USB File Transfer (MTP). Tested on selected Android devices. Compatibility with additional models is being evaluated during the public beta. You need Apple silicon and macOS 26 or later.</p><p>Build 7 physical tests covered the Samsung Galaxy S24 FE (SM-S721B) and OPPO CPH2603. Independent clean-Mac installation validation of the final Mountora build is pending. <a href="#compatibility">See the test results</a>.</p><p>Report your Android device model, macOS version and any issues you encountered. <a href="#support">Send compatibility feedback</a>.</p></details>
           <details><summary>Can I edit phone files from Finder?</summary><p>The writable beta supports creating files and folders on exposed storage. In-place overwrite and automatic transfer resume are unsupported. Review its <a href="legal/beta-disclaimer.html">beta limitations</a> and <a href="legal/data-safety.html">backup guidance</a>.</p></details>
           <details><summary>Do I need Wi-Fi or USB debugging?</summary><p>USB file browsing uses Android’s File Transfer mode and a data-capable cable. It does not require Wi-Fi or USB debugging.</p></details>
-          <details><summary>Will very large files copy?</summary><p>Large-file partial reads remain under validation. Use small, disposable files for initial testing. Interrupted copies may leave partial files.</p></details>
+          <details><summary>Will very large files copy?</summary><p>The public upload ceiling on compatible writable storage is 4,294,967,282 bytes (4 GiB−14 bytes). Sparse allocation is unsupported. Use a fully allocated source. Interrupted copies can leave unverified destination files. USB 3 and Windows comparisons remain unmeasured.</p></details>
         </section>
         <section id="privacy"><h2>Privacy</h2><p>The website uses no analytics, cookies, local storage, advertising, remote fonts or third-party scripts. The hosting provider may process standard request data. Links to GitHub use GitHub’s privacy practices.</p><p>USB file browsing is designed to run locally between your Mac and phone. Connection stages and error codes can appear in local macOS logs. Directory listings can use private temporary storage on the Mac. Share only redacted support summaries.</p></section>
         <section id="support"><h2>Support</h2><p>Feedback is optional. Send questions and reproducible bugs by email or GitHub Issues. Report your Android device model, macOS version and any issues you encountered. For bugs, include the app version and steps to reproduce.</p><p>Keep serial numbers, full local paths, account details, device files and raw logs out of public posts.</p><p><a href="mailto:cordlark@gmail.com">cordlark@gmail.com</a> · <a href="https://github.com/pramitm1910-droid/Mountora/issues">GitHub Issues</a></p><div class="buttons"><a class="button secondary" data-route="discussions" hidden>Discussions</a><a class="button secondary" data-route="issues" hidden>Report a bug</a></div></section>
@@ -74,7 +74,7 @@
   </main>
   <footer class="footer"><div class="wrap footer-inner">
     <div><a class="brand" href="./"><img src="assets/mark.svg" width="32" height="32" alt="">Mountora</a><p>An independent project. Apple and Google do not sponsor or endorse it.</p></div>
-    <nav aria-label="Footer"><a href="legal/index.html">Legal</a><a href="#privacy">Privacy</a><a href="#support">Support</a><a href="#security">Security</a></nav>
+    <nav aria-label="Footer"><a href="https://github.com/pramitm1910-droid/Mountora">GitHub</a><a href="legal/index.html">Legal</a><a href="#privacy">Privacy</a><a href="#support">Support</a><a href="#security">Security</a></nav>
   </div></footer>
 </body>
 </html>

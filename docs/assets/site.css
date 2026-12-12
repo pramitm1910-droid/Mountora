@@ -148,3 +148,9 @@ details > p, .guide-content details > p { margin: 0 0 12px; }
 .guide-content summary::-webkit-details-marker { display: none; }
 .guide-content summary::after { content: '+'; color: var(--accent); }
 .guide-content details[open] summary::after { content: '−'; }
+
+.header nav .github-nav { gap: .5rem; font-weight: 650; color: var(--text); }
+.github-nav img { display: block; width: 16px; height: 16px; }
+[data-theme="dark"] .github-nav img { filter: invert(1); }
+.build-warning { margin-block: 1.25rem; padding: .75rem 1rem; border-inline-start: 3px solid var(--accent); }
+.channels .github-secondary { grid-column: 1 / -1; justify-self: start; min-height: 44px; }
