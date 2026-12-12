@@ -3,20 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Mountora is a USB bridge for Android and Finder. Learn about USB browsing, file copies to Mac, compatibility and release status.">
+  <meta name="description" content="Download Mountora Beta to browse and transfer files between Android and Finder over USB on Apple silicon Macs with macOS 26 or later.">
   <meta name="color-scheme" content="light dark">
   <link rel="canonical" href="https://pramitm1910-droid.github.io/Mountora/">
   <meta property="og:url" content="https://pramitm1910-droid.github.io/Mountora/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Mountora">
   <meta property="og:title" content="Mountora — Your Android. Right in Finder.">
-  <meta property="og:description" content="Browse Android storage over USB and copy files to your Mac. Check release availability and compatibility.">
+  <meta property="og:description" content="Browse compatible Android storage and transfer files through Finder over USB. Download the beta for Apple silicon and macOS 26 or later.">
   <meta property="og:image" content="https://pramitm1910-droid.github.io/Mountora/assets/social-preview.png">
   <meta property="og:image:alt" content="Mountora — Your Android. Right in Finder.">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <title>Mountora — Your Android. Right in Finder.</title>
+  <meta name="twitter:title" content="Mountora Beta for macOS">
+  <meta name="twitter:description" content="Browse Android storage and transfer files through Finder over USB.">
+  <meta name="twitter:image" content="https://pramitm1910-droid.github.io/Mountora/assets/social-preview.png">
+  <meta name="twitter:image:alt" content="Mountora — Your Android. Right in Finder.">
+  <title>Mountora — Android USB file transfer for macOS Finder</title>
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/site.css?v=open-beta-2">
+  <link rel="stylesheet" href="assets/site.css?v=download-guide-1">
   <link rel="stylesheet" href="assets/film.css?v=beta-compatibility-12">
   <script src="assets/story.js?v=through-glass-4" defer></script>
   <script src="assets/cinema.js?v=pictures-arrival-11" defer></script>
@@ -32,7 +38,7 @@
       <a class="github-nav" href="https://github.com/pramitm1910-droid/Mountora"><img width="16" height="16" src="assets/github-mark.svg" alt="">GitHub</a></nav>
       <div class="header-actions">
         <button class="theme" type="button" hidden aria-label="Appearance: light. Change appearance." title="Change appearance"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#theme"/></svg></button>
-        <a class="button small primary" href="#download">Download</a>
+        <a class="button small primary" href="#download">Download Beta</a>
       </div>
     </div>
   </header>
@@ -108,7 +114,12 @@
       <div class="release-copy"><p class="technical">Free &amp; Open Source · MIT Licensed</p><h2 id="download-title">Bring Android<br>to your Mac.</h2><p>Free open beta for Apple silicon Macs running macOS 26 or later. This build is unnotarized. Independent clean-Mac installation validation of the final Mountora build is pending. Back up important files and test with copies.</p><a class="button release-guide" href="guide.html#installation">Read the installation guide <span aria-hidden="true">↗</span></a></div>
         <p class="build-warning"><strong>Build 3 was withdrawn.</strong> Stop transfers on that build and keep your originals. <a href="https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.1">Read the integrity warning</a>.</p><div class="channels">
           <article><div><h3>Stable</h3><p>General release</p></div><button type="button" disabled data-channel="stable">Unavailable</button><a class="button secondary release-link" data-download="stable" hidden>Release &amp; checksum</a></article>
-          <article><div><h3>Beta</h3><p>Mountora 0.2.5 (build 8) · <a href="https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3">Release notes</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/FINAL-SHA256SUMS">SHA-256</a></p></div><a class="button secondary release-link" data-download="beta" href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip">Download Beta for Mac</a>
+          <article>
+            <!-- mountora-beta:start -->
+            <div><h3>Beta</h3><p>Mountora 0.2.5 (build 8) · <a href="https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3">Release notes</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/FINAL-SHA256SUMS">SHA-256 checksums</a></p></div>
+            <a class="button secondary release-link beta-download" data-download="beta" href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip">Download Beta installer</a>
+            <p class="beta-compatibility">Building Mountora? <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-source.zip">Download source ZIP</a>.</p>
+            <!-- mountora-beta:end -->
             <a class="button secondary github-secondary" href="https://github.com/pramitm1910-droid/Mountora">View on GitHub</a><div class="beta-compatibility">
               <p>Mountora supports compatible Android devices using USB File Transfer (MTP). Tested on selected Android devices. Compatibility with additional models is being evaluated during the public beta.</p>
               <p>Build 7 verified Finder MKV copies on Galaxy S24 FE and OPPO CPH2603. The public upload ceiling stays at 4 GiB−14 bytes. <a href="guide.html#updater">Check for updates from build 8</a>. <a href="guide.html#compatibility">View test coverage</a>.</p>

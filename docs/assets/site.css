@@ -154,3 +154,7 @@ details > p, .guide-content details > p { margin: 0 0 12px; }
 [data-theme="dark"] .github-nav img { filter: invert(1); }
 .build-warning { margin-block: 1.25rem; padding: .75rem 1rem; border-inline-start: 3px solid var(--accent); }
 .channels .github-secondary { grid-column: 1 / -1; justify-self: start; min-height: 44px; }
+
+.installer-preview { margin: 1.5rem 0; }
+.installer-preview img { display: block; width: 100%; max-width: 40rem; height: auto; border-radius: .7rem; border: 1px solid var(--line); }
+.installer-preview figcaption { margin-top: .5rem; font-size: .875rem; color: var(--muted); }

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://pramitm1910-droid.github.io/Mountora/sitemap.xml
