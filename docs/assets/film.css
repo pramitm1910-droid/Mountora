@@ -91,13 +91,20 @@
 @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
 #download { background:var(--page); color:var(--text); border-top:1px solid var(--line); padding-block:var(--section-gap); }
 .release-preview {
+  --text:#28221d;
+  --muted:#51463d;
+  --accent:#9d3120;
+  --accent-fill:#ff6548;
+  --accent-hover:#ed563c;
+  --on-accent:#211914;
   display:grid;
   grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
   align-items:start;
   gap:clamp(1.5rem,5vw,4rem);
   padding:clamp(1rem,4vw,3rem);
-  background:var(--surface);
-  border:1px solid var(--line);
+  color:var(--text);
+  background:var(--cream);
+  border:1px solid #d4bfa7;
   border-radius:1rem;
 }
 .release-copy h2 { font-size:clamp(2rem,4.8vw,4.25rem); }
