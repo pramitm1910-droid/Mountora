@@ -1,6 +1,13 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="contour/dark.svg">
+  <img alt="Mountora — Android storage in Finder" src="contour/light.svg" width="100%">
+</picture>
+
 # <img src="docs/website/mountora-mark.svg" alt="" width="31"> Mountora
 
-Browse compatible Android storage and copy files through Finder over USB. Mountora runs locally without accounts or telemetry.
+Browse Android storage in Finder over USB. The Beta 4 preview mounts compatible phones **read-only** so you can copy files to your Mac. No account or telemetry is required.
+
+[Compatibility](COMPATIBILITY.md) · [Setup guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Architecture](docs/ARCHITECTURE.md)
 
 > [!WARNING]
 > **Beta 2 and Beta 3 upload safety.** Stop using Beta 2 (0.2.4 build 7) and Beta 3 (0.2.5 build 8) to upload files to Android via Finder. A file created at the same destination name by another app during an upload may be overwritten, even during small uploads. If an upload was interrupted or a file changed unexpectedly, stop writes to the affected folder, keep your originals, and verify the destination before retrying or deleting anything.
@@ -13,8 +20,8 @@ Browse compatible Android storage and copy files through Finder over USB. Mounto
 
 [![CI](https://github.com/pramitm1910-droid/Mountora/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pramitm1910-droid/Mountora/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/pramitm1910-droid/Mountora/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/pramitm1910-droid/Mountora/actions/workflows/security.yml)
-[![MIT-licensed source](https://img.shields.io/badge/source-MIT-blue)](LICENSE)
-[![macOS 26 and Apple silicon](https://img.shields.io/badge/macOS-26%2B%20%7C%20Apple%20silicon-24262c)](COMPATIBILITY.md)
+
+[MIT-licensed source](LICENSE) · [macOS 26 and Apple silicon](COMPATIBILITY.md)
 
 [Website](https://pramitm1910-droid.github.io/Mountora/) · [Guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Compatibility](COMPATIBILITY.md) · [Release history](CHANGELOG.md)
 
@@ -34,10 +41,10 @@ All three modes mount Android storage read-only. Downloads were verified by SHA-
 
 <!-- mountora-beta:start -->
 <!-- mountora-managed-tag:v0.1.0-beta.3 -->
-[![Download older Beta 3](https://img.shields.io/badge/Download-Older%20Beta%203-cc3928?style=for-the-badge&logo=apple)](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip)
+[Download older Beta 3](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip)
 
 **Mountora 0.2.5 build 8** · [Installer ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip) · [Source ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-source.zip) · [SHA-256 checksums](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/FINAL-SHA256SUMS) · [Beta release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3)
-[![Release v0.1.0-beta.3](https://img.shields.io/badge/release-v0.1.0--beta.3-blue)](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3)
+[Release v0.1.0-beta.3](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3)
 <!-- mountora-beta:end -->
 
 ### Beta 3 features
