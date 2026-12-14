@@ -1,4 +1,4 @@
-# <img src="docs/website/mark.svg" alt="" width="31"> Mountora
+# <img src="docs/website/mountora-mark.svg" alt="" width="31"> Mountora
 
 Browse compatible Android storage and copy files through Finder over USB. Mountora runs locally without accounts or telemetry.
 
