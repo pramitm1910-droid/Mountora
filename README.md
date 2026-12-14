@@ -2,13 +2,14 @@
 
 Browse compatible Android storage and copy files through Finder over USB. Mountora runs locally without accounts or telemetry.
 
-<!-- mountora-beta:start -->
-<!-- mountora-managed-tag:v0.1.0-beta.3 -->
-[![Download Mountora Beta](https://img.shields.io/badge/Download-Mountora%20Beta-cc3928?style=for-the-badge&logo=apple)](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip)
+> [!WARNING]
+> **Beta 2 and Beta 3 upload safety.** Stop using Beta 2 (0.2.4 build 7) and Beta 3 (0.2.5 build 8) to upload files to Android via Finder. A file created at the same destination name by another app during an upload may be overwritten, even during small uploads. If an upload was interrupted or a file changed unexpectedly, stop writes to the affected folder, keep your originals, and verify the destination before retrying or deleting anything.
 
-**Mountora 0.2.5 build 8** · [Installer ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip) · [Source ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-source.zip) · [SHA-256 checksums](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/FINAL-SHA256SUMS) · [Beta release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3)
-[![Release v0.1.0-beta.3](https://img.shields.io/badge/release-v0.1.0--beta.3-blue)](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3)
-<!-- mountora-beta:end -->
+## Download Beta 4 · 0.2.9 build 12
+
+[**Download Beta 4 for Apple silicon**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.4/Mountora-Beta4-0.2.9-12-arm64.zip) · [SHA-256 checksum](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.4/SHA256SUMS) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.4)
+
+**Public preview — independent clean-Mac installation testing pending. Unnotarized.**
 
 [![CI](https://github.com/pramitm1910-droid/Mountora/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pramitm1910-droid/Mountora/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/pramitm1910-droid/Mountora/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/pramitm1910-droid/Mountora/actions/workflows/security.yml)
@@ -17,7 +18,29 @@ Browse compatible Android storage and copy files through Finder over USB. Mounto
 
 [Website](https://pramitm1910-droid.github.io/Mountora/) · [Guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Compatibility](COMPATIBILITY.md) · [Release history](CHANGELOG.md)
 
-## What Mountora does
+## Beta 4 preview · 0.2.9 build 12
+
+**Free (₹0).** No Android companion app or root is required.
+
+- **Standard (MTP)** uses USB File Transfer through Finder with no USB debugging.
+- **Advanced (ADB)** browses primary shared storage and downloads through Finder. Requires Google-signed Platform-Tools, USB debugging, and authorization for this Mac.
+- **Hybrid** uses MTP for browsing and can use authorized ADB for eligible repeat reads. MTP is available without ADB. Retry an incomplete copy after an interrupted ADB transfer.
+
+All three modes mount Android storage read-only. Downloads were verified by SHA-256 in acceptance testing. Upload, overwrite, delete, move, and rename are disabled. The installer adds a persistent Applications entry that works after the installer ZIP is removed.
+
+[Beta 4 notes, installation, and Beta 3 migration](docs/BETA-4.md) · [Beta 4 compatibility](COMPATIBILITY.md#beta-4-preview)
+
+## Older Beta 3 and Beta 2
+
+<!-- mountora-beta:start -->
+<!-- mountora-managed-tag:v0.1.0-beta.3 -->
+[![Download older Beta 3](https://img.shields.io/badge/Download-Older%20Beta%203-cc3928?style=for-the-badge&logo=apple)](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip)
+
+**Mountora 0.2.5 build 8** · [Installer ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-Beta-Installer.zip) · [Source ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-source.zip) · [SHA-256 checksums](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/FINAL-SHA256SUMS) · [Beta release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3)
+[![Release v0.1.0-beta.3](https://img.shields.io/badge/release-v0.1.0--beta.3-blue)](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3)
+<!-- mountora-beta:end -->
+
+### Beta 3 features
 
 - Browse and copy files to and from compatible Android devices through Finder.
 - See the device name and connection status in the Mountora menu.
@@ -27,19 +50,19 @@ Browse compatible Android storage and copy files through Finder over USB. Mounto
 
 *Actual installer UI captured with an empty, isolated installation store.*
 
-## Install, update or remove
+### Install, update or remove Beta 3
 
 1. Use an Apple silicon Mac on **macOS 26 or later** and a data-capable USB cable. Unlock Android and select **File Transfer (MTP)**.
 2. Download the **installer ZIP** and compare its SHA-256 against the checksum file. The **source ZIP** is for building Mountora.
 3. Disconnect Android, quit any previous Mountora and open the verified installer. Choose **Install Candidate** or **Upgrade Candidate**, then **Open Menu Bar Beta**. The app is ad hoc signed and unnotarized. Follow the [app-specific macOS approval instructions](https://pramitm1910-droid.github.io/Mountora/guide.html#installation). Independent clean-Mac acceptance is pending.
 4. Reconnect Android and open **Locations** in Finder. Finish copies before ejecting and unplugging.
 
-**Update:** Build 7 and earlier need a one-time manual upgrade. From build 8, use **Check for Updates…** for future signed releases. **Remove or roll back:** Finish copying, eject, unplug, quit Mountora and reopen the installer. Choose **Uninstall** or **Rollback**. [Updating and recovery](https://pramitm1910-droid.github.io/Mountora/guide.html#updater)
+**Update:** Build 7 and earlier need a one-time manual upgrade. Beta 3 supports compatible signed updates. Install Beta 4 manually alongside it. Its in-app updater cannot install build 12. **Remove or roll back:** Finish copying, eject, unplug, quit Mountora and reopen the installer. Choose **Uninstall** or **Rollback**. [Updating and recovery](https://pramitm1910-droid.github.io/Mountora/guide.html#updater)
 
-## Compatibility and limits
+### Earlier beta compatibility and limits
 
 - Verified Finder MKV round trips on **Samsung Galaxy S24 FE (SM-S721B)** and **OPPO CPH2603**. Other models and storage configurations require separate evidence.
-- Public uploads stop at **4 GiB−14 bytes**. Sparse allocation, in-place overwrite and automatic resume are unsupported. Keep original files and verify important copies by SHA-256.
+- See the upload-safety warning above. Keep original files and verify important downloads by SHA-256.
 - If a transfer stalls, cancel it, eject and reconnect before checking the destination. If Android only charges, check the cable and USB mode. [Troubleshooting](https://pramitm1910-droid.github.io/Mountora/guide.html#troubleshooting)
 - [Build 3 was withdrawn](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.1). Pause transfers on that build and keep originals.
 
