@@ -5,16 +5,16 @@
 
 # <img src="docs/website/mountora-mark.svg" alt="" width="31"> Mountora
 
-Browse Android storage in Finder over USB. The Beta 4 preview mounts compatible phones **read-only** so you can copy files to your Mac. No account or telemetry is required.
+Browse Android storage in Finder over USB. The Beta 5 performance preview mounts compatible phones **read-only** so you can copy files to your Mac. No account or telemetry is required.
 
 [Compatibility](COMPATIBILITY.md) · [Setup guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Architecture](docs/ARCHITECTURE.md)
 
 > [!WARNING]
 > **Beta 2 and Beta 3 upload safety.** Stop using Beta 2 (0.2.4 build 7) and Beta 3 (0.2.5 build 8) to upload files to Android via Finder. A file created at the same destination name by another app during an upload may be overwritten, even during small uploads. If an upload was interrupted or a file changed unexpectedly, stop writes to the affected folder, keep your originals, and verify the destination before retrying or deleting anything.
 
-## Download Beta 4 · 0.2.9 build 12
+## Download Beta 5 · 0.2.9 build 13
 
-[**Download Beta 4 for Apple silicon**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.4/Mountora-Beta4-0.2.9-12-arm64.zip) · [SHA-256 checksum](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.4/SHA256SUMS) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.4)
+[**Download Beta 5 for Apple silicon**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.5/Mountora-Beta5-0.2.9-13-arm64.zip) · [SHA-256 checksum](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.5/SHA256SUMS) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.5)
 
 **Public preview — independent clean-Mac installation testing pending. Unnotarized.**
 
@@ -25,7 +25,7 @@ Browse Android storage in Finder over USB. The Beta 4 preview mounts compatible 
 
 [Website](https://pramitm1910-droid.github.io/Mountora/) · [Guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Compatibility](COMPATIBILITY.md) · [Release history](CHANGELOG.md)
 
-## Beta 4 preview · 0.2.9 build 12
+## Beta 5 performance preview
 
 **Free (₹0).** No Android companion app or root is required.
 
@@ -33,9 +33,17 @@ Browse Android storage in Finder over USB. The Beta 4 preview mounts compatible 
 - **Advanced (ADB)** browses primary shared storage and downloads through Finder. Requires Google-signed Platform-Tools, USB debugging, and authorization for this Mac.
 - **Hybrid** uses MTP for browsing and can use authorized ADB for eligible repeat reads. MTP is available without ADB. Retry an incomplete copy after an interrupted ADB transfer.
 
-All three modes mount Android storage read-only. Downloads were verified by SHA-256 in acceptance testing. Upload, overwrite, delete, move, and rename are disabled. The installer adds a persistent Applications entry that works after the installer ZIP is removed.
+All three modes mount Android storage read-only. Downloads were verified by SHA-256 in acceptance testing. Upload, overwrite, delete, move, and rename are disabled. Beta 5 reuses directory metadata to speed up repeat browsing. Performance varies by phone and folder.
 
-[Beta 4 notes, installation, and Beta 3 migration](docs/BETA-4.md) · [Beta 4 compatibility](COMPATIBILITY.md#beta-4-preview)
+1. On an Apple silicon Mac running macOS 26 or later, verify the ZIP against the SHA-256 checksum above.
+2. Eject the previous mount and quit the older Mountora. Expand the ZIP, move **Mountora Folder Preview.app** to Applications or `~/Applications`, then open it there or via Spotlight.
+3. The app is ad hoc signed and unnotarized. If macOS blocks it because the developer cannot be verified, follow the [app-specific Open Anyway instructions from Apple](https://support.apple.com/en-us/102445#openanyway) after verifying the download.
+
+Install Beta 5 separately alongside earlier versions and keep their preferences and rollback data. Automatic upgrades to Beta 5 have not been verified. Run one Mountora version at a time.
+
+## Historical Beta 4 · 0.2.9 build 12
+
+[Beta 4 release and downloads](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.4) · [Beta 4 notes, installation, and Beta 3 migration](docs/BETA-4.md) · [Beta 4 compatibility](COMPATIBILITY.md#beta-4-preview)
 
 ## Older Beta 3 and Beta 2
 
