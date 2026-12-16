@@ -1,8 +1,12 @@
 # Mountora changelog
 
-[Download the recommended beta, v0.1.0-beta.3](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3). Stable is unavailable. Earlier builds are historical records. The build 3 installer was withdrawn.
+[Download the recommended read-only Beta 5](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.5). Stable is unavailable. Earlier builds are historical records. The build 3 installer was withdrawn.
 
 Mountora began as MacdroidBridge. The milestones below summarize checkpoints backed by repository or archive records. Source dates refer to commits. Package dates refer to retained archives. Public release times come from GitHub and are given in UTC. A version number by itself does not establish a public release.
+
+## 0.2.9 build 19 · Beta 6 experimental deletion prerelease
+
+[Release and checksum](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.6). The frozen Build 19 app adds per-session, ADB-authorized deletion for disposable files, with a separate confirmation of the filename, Android path and size for each file. Deletion is permanent and a same-path replacement can still race the final check. Uploads are disabled. The app is ad hoc signed and unnotarized. Independent second-Mac installation testing is pending.
 
 ## 0.2.5 build 8 · Public beta.3
 

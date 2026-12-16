@@ -41,6 +41,12 @@ All three modes mount Android storage read-only. Downloads were verified by SHA-
 
 Install Beta 5 separately alongside earlier versions and keep their preferences and rollback data. Automatic upgrades to Beta 5 have not been verified. Run one Mountora version at a time.
 
+## Beta 6 experimental deletion · 0.2.9 build 19
+
+[Beta 6 prerelease and downloads](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.6) · Apple silicon · macOS 26 or later · Unnotarized
+
+**Beta 5 remains the recommended read-only download.** Beta 6 starts read-only and offers a separate opt-in session for deletion of disposable files. Each file requires its own confirmation and authorized USB ADB. Deletion is permanent, with no undo, and a same-path replacement can still race the final check. Uploads and other write operations are disabled. Independent second-Mac installation testing is pending.
+
 ## Historical Beta 4 · 0.2.9 build 12
 
 [Beta 4 release and downloads](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.4) · [Beta 4 notes, installation, and Beta 3 migration](docs/BETA-4.md) · [Beta 4 compatibility](COMPATIBILITY.md#beta-4-preview)
