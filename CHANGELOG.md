@@ -4,6 +4,12 @@
 
 Mountora began as MacdroidBridge. The milestones below summarize checkpoints backed by repository or archive records. Source dates refer to commits. Package dates refer to retained archives. Public release times come from GitHub and are given in UTC. A version number by itself does not establish a public release.
 
+## 0.2.9 build 33 · Beta 7 experimental file management prerelease
+
+The separate preview starts read-only. Advanced and Hybrid support opt-in ADB uploads for disposable, nonempty .bin files up to 8 MiB. Standard native MTP uploads are disabled. Interruptions may leave incomplete files. Every deletion requires separate confirmation and authorized ADB. Deletion is permanent and a same-path replacement can race the final check. The app is ad hoc signed and unnotarized. Independent second-Mac installation remains pending.
+
+The versioned Android helper can coexist with existing versions. One physical Samsung Hybrid Finder upload passed on the exact candidate. [Release](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.7) · [Installation and helper setup](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.7/INSTALLATION.md)
+
 ## 0.2.9 build 19 · Beta 6 experimental deletion prerelease
 
 [Release and checksum](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.6). The frozen Build 19 app adds per-session, ADB-authorized deletion for disposable files, with a separate confirmation of the filename, Android path and size for each file. Deletion is permanent and a same-path replacement can still race the final check. Uploads are disabled. The app is ad hoc signed and unnotarized. Independent second-Mac installation testing is pending.
