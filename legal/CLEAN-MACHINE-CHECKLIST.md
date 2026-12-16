@@ -1,0 +1,17 @@
+# Clean-Machine Release Check
+
+Independent verification awaits an owner-approved volunteer with a clean Apple-silicon Mac on macOS 26. Use a machine with no existing MacdroidBridge installation and no expectation of separately installed Python. Keep the Samsung unplugged for this test.
+
+On 12 December 2026, a local first-launch check verified the installer and its embedded writable payload against `2b97c6cf`. The installer window opened from a locally quarantined copy. The installed review app matched the package and acquired the shared lease with USB disconnected. The daily beta was restored. The app-specific Open Anyway control did not appear in the observed Privacy & Security panel, so its use remains unverified. The package still awaits physical writable acceptance.
+
+1. Obtain the exact private ZIP and `SHA256SUMS` from the owner. Run `shasum -a 256 -c SHA256SUMS` from the artifact folder if both named archives are present, or compare the ZIP's `shasum -a 256` value to the ZIP row. Keep normal download quarantine and security settings. Check the installer and app with `codesign --verify --strict --deep`.
+2. Attempt normal launch and record the exact Gatekeeper outcome. The candidate is ad hoc signed and unnotarized. If the eligible tester independently approves an app-specific exception for this verified build, follow the macOS interface Apple documents. Stop on any integrity warning or managed security policy block. [Apple launch guidance](https://support.apple.com/en-us/102445) · [Apple notarization guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+3. Install only into the candidate's separate user scope. Open the About and Legal page and installer legal link. Verify the current backup acknowledgment appears once for the candidate without starting an Android session. Verify the bundle-local Python runtime and Expat versions using the bundled Python executable with `-I -S -B` and a version-only check.
+4. In the clean test scope, verify installation state, relaunch, deactivation, and rollback with the provided approved candidate pair. Check that the daily service and baseline system settings remain untouched. Record whether the installed app opens after restoring a known revision.
+5. Return only a short result with Mac architecture, macOS build, integrity and Gatekeeper outcomes, first launch and legal page outcomes, bundled runtime result, and rollback outcome. Include a redacted summary of failures. Leave user names, serials, local paths, account details and raw logs out of any shared record.
+
+The prior [sandboxed installer and rollback checks](FINAL-RELEASE-PREP.md) provide offline evidence. This separate run checks real first-launch and quarantine behavior on a clean target.
+
+Test the normal launch first, then exercise an upgrade from a supplied private review package. Confirm the earlier manifest becomes the rollback target. Roll back once, deactivate, and use the retained candidate to recover. Keep the originals in a separate read-only artifact directory.
+
+Native build and regression paths use the existing free Xcode Command Line Tools. If the SwiftPM manifest helper fails to link, run the existing offline driver with no fixture argument so it builds the mock pipeline and guarded host via direct `swiftc`. The driver fails on skipped tests. The Finder and installer build scripts also use direct `swiftc`.

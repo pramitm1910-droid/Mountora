@@ -1,0 +1,28 @@
+# PortPlover Preliminary Clearance
+
+11 December 2026 · Preferred provisional name · Release and rename approval pending
+
+**Disposition** Keep PortPlover as the preferred working name. No exact match surfaced in the checked sources. Two existing uses of the dominant word Plover merit a territory-specific similarity review before a public launch.
+
+- **USPTO.** Both `PortPlover` and `Port Plover` returned zero results in the live and dead wordmark search. The official gazette shows a stylized PLOVER filing, serial 79371115, for travel and reservation software and related services. Registration 7592378 is reported in the indexed record. Its goods and audience differ from a USB file transfer utility, though both use Plover in software. [USPTO search](https://tmsearch.uspto.gov/) · [Official Gazette notice](https://www.uspto.gov/web/trademarks/tmog/20241008_OG.pdf#page=199) · [Case status](https://tsdr.uspto.gov/#caseNumber=79371115&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch)
+- **Regional records.** TMview's multi-office Contains search returned no rows for the joined form. The spaced form surfaced PLOVER SPORT in China (class 25), with no exact Port Plover entry observed. Searching an aggregator gives preliminary coverage only. Complete office-by-office checks for the actual launch markets, especially for similar wording, classes 9 and 42 where applicable, and earlier unregistered use. [TMview](https://www.tmdn.org/tmview/) · [EUIPO search guidance](https://www.euipo.europa.eu/en/trade-marks/after-applying/where-to-watch) · [IP India](https://ipindia.gov.in/pages/e-services) · [UK IPO](https://www.gov.uk/search-for-trademark)
+- **Marketplace and common-law use.** The earlier GitHub and Apple storefront checks found no joined exact match in the sampled US, UK, German and Indian storefronts. Open Steno's Plover runs on macOS, Windows and Linux. Typing and USB file browsing serve different uses, though both are desktop utilities and could appear in the same search results. Plover Apps is another software publisher using the shared word. [Open Steno's Plover](https://github.com/opensteno/plover) · [Plover Apps listing](https://apps.apple.com/th/app/msgmodvela/id6833126701) · [Search record](NAME-SHORTLIST.md)
+
+Use the full compound in any eventual identity. Keep the Android-file-transfer descriptor separate from the mark. No publication, filing, name reservation, domain purchase, or product, repository, or bundle rename was performed.
+
+## Market checks still required
+
+- **India.** Indexed joined and spaced searches surfaced no exact product use. WIPO lists its India national collection and Madrid coverage. The IP India wordmark interface requires OTP and CAPTCHA. Its alternate AI search also requires an account. Direct Indian registry results and phonetic screening are still outstanding. [IP India public search](https://tmrsearch.ipindia.gov.in/tmrpublicsearch/) · [WIPO India country profile](https://www.wipo.int/en/web/country-profiles/IN) · [IP India AI search](https://tmsearch.ipindia.gov.in/ords/r/tisa/trademark_search600/login).
+- **EU and UK.** The cross-office TMview result is a preliminary screen. German and UK storefront sampling adds marketplace coverage. National coverage, UKIPO access and the software-class similarity review remain pending. Claims should stay scoped to the owner-approved launch markets.
+- **11 December refresh.** Both GitHub queries and the Mac App Store searches in India, the US, UK and Germany returned zero exact-name matches. Indexed AlternativeTo results surfaced Open Steno Plover and unrelated utilities. [Plover on AlternativeTo](https://alternativeto.net/software/plover/about/).
+- **Review scope.** Check live and dead records, software goods in class 9 and relevant software services in class 42, Madrid designations, variants such as PORT PLOVER and PLOVER PORT, and related marketplace use. The most material present risks are confusion with Open Steno Plover in desktop search results and a similar mark in software. Keep any eventual tagline functional and use the full compound consistently.
+
+## Provisional naming rollout
+
+Proposed tagline **Browse Android storage in Finder.** Use the tagline and compound mark in private concept review. Once approved, inventory the website title, description, social asset text, installer and app display names, Finder-facing text, documentation, and repository metadata. Keep device-personalized Finder Locations and review bundle identifiers, installer roots and launch registration separately for upgrade and rollback compatibility. Any migration needs its own rehearsal and approval.
+
+## Additional U.S. similarity finding
+
+The follow-up surfaced a November 2026 standard-character PLOVER application in U.S. classes 9 and 42, serial 50198449. An indexed case summary identifies orthodontic and dental software and practice workflow management. Its listed uses differ from USB file access, although the shared term appears again in downloadable software. The direct TSDR link loaded the lookup shell in this review. Confirm the current official case status and identifications before an owner rename decision. This is an additional lead alongside the travel-software record and Open Steno Plover. [Indexed case](https://getcopymark.com/trademark/50198449) · [Official USPTO lookup](https://tsdr.uspto.gov/#caseNumber=50198449&caseSearchType=US_APPLICATION&caseType=DEFAULT&searchType=statusSearch).
+
+For India, WIPO lists national collection and Madrid designation searches as supplementary sources. A direct Indian exact and phonetic result is still missing. [WIPO India coverage](https://www.wipo.int/en/web/country-profiles/IN).
