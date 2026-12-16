@@ -1,0 +1,12 @@
+MacdroidBridge bundles an arm64 subset of CPython 3.14.11 from the Python
+Software Foundation macOS installer. Its Mach-O binaries are thinned and
+re-signed, the Python dylib install name is made relocatable, and an app-local
+launcher calls Py_BytesMain. Standard library sources are zipped without code
+changes. Optional extensions, Python package installers and site packages are
+omitted. The zlib extension links to the macOS system libz.
+
+The accompanying notice files come from the CPython v3.14.11 source tag.
+CPython-License-Notices.rst includes the Unicode data notice.
+Neither pyexpat nor the Expat-backed _elementtree extension is bundled.
+DAV request XML is parsed in a separate executable using macOS Foundation.
+HACL-MIT.txt comes from the license header in Modules/_hacl/Hacl_Hash_SHA2.c.
