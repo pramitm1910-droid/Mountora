@@ -2,7 +2,7 @@
 set -eu
 umask 077
 source=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
-output=$(cd "$1" && pwd)
+output=$(cd "$1" && pwd -P)
 mode=${2:-release}
 case "$mode" in release|mock|metadata|downloads|beta4) ;; *) exit 2 ;; esac
 delete_trial=${MOUNTORA_BUILD_DELETE_TRIAL:-0}
