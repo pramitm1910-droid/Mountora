@@ -45,7 +45,7 @@ Install Beta 5 separately alongside earlier versions and keep their preferences 
 
 **Beta 5 remains recommended for daily read-only use.** The separate preview starts read-only. Advanced and Hybrid support opt-in ADB uploads for disposable, nonempty .bin files up to 8 MiB. Standard native MTP uploads are disabled. Interruptions may leave incomplete files. Every deletion requires separate confirmation and authorized ADB. Deletion is permanent and a same-path replacement can race the final check. The app is ad hoc signed and unnotarized. Independent second-Mac installation remains pending.
 
-[Beta 7 prerelease](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.7) · [Install and set up the versioned helper](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.7/INSTALLATION.md)
+[Beta 7 prerelease](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.7) · [Install and set up the versioned helper](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.7/INSTALLATION.md) · [Source and build instructions](BUILD.md#beta-7--standalone-file-management-preview)
 
 ## Beta 6 experimental deletion · 0.2.9 build 19
 

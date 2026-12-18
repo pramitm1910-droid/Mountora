@@ -378,10 +378,15 @@ struct MountoraUpdater {
             try Self.run(runner, ["-I", "-S", "-B", extractor.path, zip.path, folder.path])
             let app = folder.appendingPathComponent("Mountora-Beta-Installer.app")
             let target = app.appendingPathComponent("Contents/Resources/Candidate/payload/MacdroidBridgeBeta.app")
-            guard let installer = Bundle(url: app), installer.bundleIdentifier == "org.macdroidbridge.legal-review-installer",
+            #if MOUNTORA_BETA4
+            let suffix = ".beta4finder"
+            #else
+            let suffix = ""
+            #endif
+            guard let installer = Bundle(url: app), installer.bundleIdentifier == "org.macdroidbridge.legal-review-installer" + suffix,
                   installer.object(forInfoDictionaryKey: "MountoraSafeUpdateHandoff") as? Bool == true,
                   let bundle = Bundle(url: target),
-                  bundle.bundleIdentifier == "org.macdroidbridge.legal-review",
+                  bundle.bundleIdentifier == "org.macdroidbridge.legal-review" + suffix,
                   bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == offer.manifest.version,
                   bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == offer.manifest.build else {
                 throw MountoraUpdateError.installer

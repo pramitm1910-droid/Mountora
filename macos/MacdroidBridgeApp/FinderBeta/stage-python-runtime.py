@@ -35,7 +35,7 @@ def seal(binary):
     tool('codesign','--force','--sign','-','--timestamp=none',binary)
     tool('codesign','--verify','--strict',binary)
 
-def stage(framework, output):
+def stage(framework, output, *, upload_trial=False):
     version = framework.name
     if version not in ('3.13', '3.14'):
         raise ValueError('Expected a supported CPython framework')
@@ -97,7 +97,8 @@ def stage(framework, output):
     executable.chmod(0o700)
     if [path for path in dependencies(executable) if not path.startswith(SYSTEM)] != [f'@rpath/{library.name}']:
         raise ValueError('Unexpected Python executable dependencies')
-    for name in EXTENSIONS:
+    modules = EXTENSIONS + (('fcntl',) if upload_trial else ())
+    for name in modules:
         if version == '3.14' and name in ('_contextvars', '_datetime', '_opcode'):
             continue  # Built into the verified 3.14 interpreter.
         item=source/'lib-dynload'/f'{name}.cpython-{abi}-darwin.so'
@@ -113,5 +114,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('framework',type=Path)
     parser.add_argument('output',type=Path)
+    parser.add_argument('--upload-trial', action='store_true')
     args=parser.parse_args()
-    stage(args.framework.resolve(strict=True),args.output)
+    stage(args.framework.resolve(strict=True), args.output, upload_trial=args.upload_trial)

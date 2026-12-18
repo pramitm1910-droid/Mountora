@@ -1,12 +1,11 @@
 """Size-declared Finder streaming for the isolated ordinary-file candidate."""
-import re
 from hmac import compare_digest
 from threading import Lock
 from time import monotonic
 
 from finder_write_dav import FinderLocalFiles, FinderLocks
-from native_mock_dav import MAX_UPLOAD, GuardedUSBDevice, NativeStreamingHandler
-from synthetic_streaming_dav import SyntheticDAVServer, upload_chunks
+from native_mock_dav import MAX_UPLOAD, GuardedUSBDevice, NativeStreamingHandler, require_upload_size
+from synthetic_streaming_dav import UPLOAD_LENGTH, SyntheticDAVServer, upload_chunks
 from synthetic_write_dav import WRITE_METHODS
 from webdav import CHUNK, Failure, read_chunk_size
 
@@ -70,12 +69,16 @@ class OrdinaryFinderFiles(FinderLocalFiles):
             cancel.check()
             if not self.current(node):
                 raise Failure(409, 'stale Finder identity')
-            if waiting is not None and waiting():
+            # A single window cannot yield any sooner. Avoid taking the
+            # directory cache lock for every small Finder range request.
+            if batch > 1 and end - offset > window and waiting is not None and waiting():
                 batch = 1
             length = min(window * batch, end - offset)
-            started = monotonic()
+            adapt = maximum > 1 and offset + length < end
+            if adapt:
+                started = monotonic()
             data = read(node, offset, length, cancel)
-            if maximum > 1:
+            if adapt:
                 # Keep a slow responder interruptible between native calls.
                 elapsed = monotonic() - started
                 if elapsed > .25:
@@ -116,11 +119,10 @@ class FinderOrdinaryStreamingHandler(FinderLocks, NativeStreamingHandler):
         length = request.headers.get('x-expected-entity-length' if encoding else 'content-length')
         if length is None:
             raise Failure(411, 'upload length required')
-        if not re.fullmatch(r'[0-9]{1,20}', length):
+        if not UPLOAD_LENGTH.fullmatch(length):
             raise Failure(400, 'invalid upload length')
         size = int(length)
-        if size > getattr(self.metadata, 'finder_upload_limit', MAX_UPLOAD):
-            raise Failure(413, 'object exceeds native frame size')
+        require_upload_size(size, getattr(self.metadata, 'finder_upload_limit', MAX_UPLOAD))
         fragments = finder_chunks(stream, size) if encoding else upload_chunks(stream, size)
         if encoding and size == 0:
             # Empty Finder opens are local placeholders; validate framing anyway.
@@ -153,10 +155,13 @@ class FinderOrdinaryStreamingHandler(FinderLocks, NativeStreamingHandler):
         finally:
             self._native_mutation.release()
 
-    def _put(self, request, parent, name, no_replace, cancel):
+    def _require_new_native_destination(self, parent, name, no_replace):
         existing = self.metadata.destination(parent, name)
         if existing is not None and existing.identity.handle <= 0xFFFFFFFF:
             raise Failure(412 if no_replace == '*' else 501, 'native replacement is unavailable')
+
+    def _put(self, request, parent, name, no_replace, cancel):
+        self._require_new_native_destination(parent, name, no_replace)
         if FinderLocalFiles.sidecar(name) or self._body.get(None) is None:
             return super()._put(request, parent, name, no_replace, cancel)
         # The native mutation gate remains held, so only local sidecar

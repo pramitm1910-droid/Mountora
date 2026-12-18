@@ -4,6 +4,9 @@ import Foundation
 import OSLog
 import os
 import NetFS
+#if PERSONAL_READ_ONLY
+import Security
+#endif
 
 private let mountLog = Logger(subsystem: "org.macdroidbridge.personal", category: "finder")
 
@@ -73,6 +76,8 @@ struct FinderVolume {
     let endpoint: FinderEndpoint
     let directory: URL
     let mountpoint: URL
+    let deleteTrial: Bool
+    let uploadTrial: Bool
     private let originalDevice: dev_t
     private let originalInode: ino_t
     private let directoryDevice: dev_t
@@ -81,8 +86,10 @@ struct FinderVolume {
     private var mountedID: fsid_t?
     private var receipt: FinderBetaMountRecord?
 
-    init(_ endpoint: FinderEndpoint) throws {
+    init(_ endpoint: FinderEndpoint, deleteTrial: Bool = false, uploadTrial: Bool = false) throws {
         guard endpoint.url != nil else { throw FinderBetaError.invalidSession }
+        self.deleteTrial = deleteTrial
+        self.uploadTrial = uploadTrial
         let temp = FinderBetaExclusiveLease.root
         var template = Array(temp.appendingPathComponent(Self.prefix + "XXXXXX").path.utf8CString)
         guard let text = template.withUnsafeMutableBufferPointer({ buffer in
@@ -123,7 +130,9 @@ struct FinderVolume {
             kNetFSAllowLoopbackKey as String: true,
             kNAUIOptionKey as String: kNAUIOptionNoUI as String,
         ] as CFDictionary)!
-        #if PERSONAL_METADATA_VALIDATION
+        #if MOUNTORA_DELETE_TRIAL
+        let flags = MNT_NODEV | MNT_NOSUID | MNT_NOEXEC | (deleteTrial || uploadTrial ? 0 : MNT_RDONLY)
+        #elseif PERSONAL_METADATA_VALIDATION || PERSONAL_READ_ONLY
         let flags = MNT_NODEV | MNT_NOSUID | MNT_NOEXEC | MNT_RDONLY
         #else
         let flags = MNT_NODEV | MNT_NOSUID | MNT_NOEXEC
@@ -399,7 +408,33 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var retryItem: NSMenuItem!
     private var appearanceItems: [NSMenuItem] = []
     private var sampling = false
+    #if PERSONAL_READ_ONLY
+    private enum ConnectionMode: String, CaseIterable {
+        case standard = "Standard (MTP)"
+        case advanced = "Advanced (ADB)"
+        case hybrid = "Hybrid (MTP + ADB)"
+    }
+    private static let modeKey = "mountoraConnectionMode"
+    private static let adbKey = "mountoraADBExecutable"
+    private var connectionMode = ConnectionMode(rawValue:
+        UserDefaults.standard.string(forKey: FinderBetaMenu.modeKey) ?? "") ?? .standard
+    private var connectionItem: NSMenuItem!
+    private var configureADBItem: NSMenuItem!
+    private var modeItems = [NSMenuItem]()
+    private var adbDownloadItem: NSMenuItem!
+    private var adbTask: Process?
+    private var advancedTarget: (URL, String)?
+    private var advancedAttempt: String?
+    private var lastADBProbe: Double = 0
+    #endif
     private var menuVisible = false
+    #if MOUNTORA_DELETE_TRIAL
+    private var deleteTrialItem: NSMenuItem!
+    #if MOUNTORA_UPLOAD_TRIAL
+    private var uploadTrialItem: NSMenuItem!
+    #endif
+    private var lastDeleteTicket: String?
+    #endif
     private var retryAvailable = false
     private var sleeping = false
     private var quitPending = false
@@ -412,15 +447,17 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var openItem: NSMenuItem!
     private var ejectItem: NSMenuItem!
     private var recoveryItem: NSMenuItem!
+    private var largeUploadItem: NSMenuItem?
+    private var largeUploadTask: URLSessionUploadTask?
     private var sessionStatus = FinderBetaStatus(state: .closed)
     private var sessionFailed = false
     private let guardedEndpoint: FinderEndpoint?
     private let lease: FinderBetaExclusiveLease
     private var control = Data()
     #if PERSONAL_USE
-    private static let safetyVersion = 1
+    private static let safetyVersion = 2
     private static let safetyKey = "finderBetaSafetyNoticeVersion"
-    #if PERSONAL_METADATA_VALIDATION
+    #if PERSONAL_METADATA_VALIDATION || PERSONAL_READ_ONLY
     private var safetyReviewed = true
     #else
     private var safetyReviewed = UserDefaults.standard.integer(forKey: FinderBetaMenu.safetyKey) == FinderBetaMenu.safetyVersion
@@ -473,8 +510,29 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startItem = add(Self.personal ? "Connect Android" : "Start Synthetic Session", #selector(start), to: menu)
         startItem.isHidden = guardedEndpoint != nil
         retryItem = add("Manual Retry", #selector(start), to: menu)
+        #if PERSONAL_READ_ONLY
+        let connection = NSMenuItem(title: "Connection Mode", action: nil, keyEquivalent: "")
+        connectionItem = connection
+        let modes = NSMenu()
+        modes.autoenablesItems = false
+        modes.addItem(withTitle: "Connection Help…", action: #selector(connectionHelp), keyEquivalent: "").target = self
+        modes.addItem(.separator())
+        for mode in ConnectionMode.allCases {
+            modeItems.append(add(mode.rawValue, #selector(selectConnectionMode(_:)), to: modes))
+        }
+        connection.submenu = modes
+        menu.addItem(connection)
+        configureADBItem = add("Choose ADB Executable…", #selector(configureADB), to: menu)
+        adbDownloadItem = add("Download by Android Path…", #selector(adbDownload), to: menu)
+        #endif
         openItem = add("Open in Finder", #selector(openFinder), to: menu)
         ejectItem = add("Eject", #selector(eject), to: menu)
+        #if MOUNTORA_DELETE_TRIAL
+        deleteTrialItem = add("Enable Finder Deletion for This Session…", #selector(confirmDeleteTrial), to: menu)
+        #if MOUNTORA_UPLOAD_TRIAL
+        uploadTrialItem = add("Enable Disposable Finder Uploads…", #selector(confirmUploadTrial), to: menu)
+        #endif
+        #endif
         recoveryItem = add("Recovery Steps", #selector(showRecovery), to: menu)
         let appearance = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
         let options = NSMenu()
@@ -483,13 +541,16 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         appearance.submenu = options
         menu.addItem(appearance)
-        #if MOUNTORA_UPDATER
+        #if MOUNTORA_UPDATER && (!PERSONAL_READ_ONLY || MOUNTORA_BETA4)
         if guardedEndpoint == nil {
             checkUpdatesItem = add("Check for Updates…", #selector(checkForUpdates), to: menu)
         }
         #endif
         _ = add("About and Legal Information", #selector(showLegal), to: menu)
         #if PERSONAL_USE
+        #if !PERSONAL_METADATA_VALIDATION && !PERSONAL_READ_ONLY
+        largeUploadItem = add("Upload a Verified Copy…", #selector(uploadLargeFile), to: menu)
+        #endif
         safetyItem = add("Review Write Safety", #selector(reviewWriteSafety), to: menu)
         #endif
         _ = add("Quit Mountora", #selector(quit), to: menu)
@@ -504,6 +565,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if PERSONAL_USE
         if guardedEndpoint == nil {
             status.title = safetyReviewed ? "Waiting for Android File Transfer" : "Review write safety to connect"
+            #if PERSONAL_READ_ONLY
+            if connectionMode == .advanced { status.title = "Checking Android USB authorization…" }
+            #endif
             beginAttachmentMonitoring()
         }
         #endif
@@ -517,11 +581,251 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.open(page)
     }
 
+    #if PERSONAL_READ_ONLY
+    private var modeSwitchAllowed: Bool {
+        #if MOUNTORA_UPDATER
+        guard !updateHandoff else { return false }
+        #endif
+        return guardedEndpoint == nil && volume == nil && process == nil && !busy && !sleeping &&
+            !quitPending && !sampling && adbTask == nil && sessionStatus.state != .uncertainWrite
+    }
+
+    @objc private func selectConnectionMode(_ sender: NSMenuItem) {
+        guard let next = ConnectionMode(rawValue: sender.title), next != connectionMode else { return }
+        guard modeSwitchAllowed else {
+            notice("Finish any transfer and eject the Finder volume before changing connection mode.")
+            return
+        }
+        transfer.isHidden = true
+        transfer.title = ""
+        connectionMode = next
+        UserDefaults.standard.set(next.rawValue, forKey: Self.modeKey)
+        sessionFailed = false
+        advancedTarget = nil
+        advancedAttempt = nil
+        lastADBProbe = 0
+        status.title = next == .advanced ? "Checking Android USB authorization…" : "Waiting for Android File Transfer"
+        beginAttachmentMonitoring()
+        refreshActions()
+        observeAttachment()
+    }
+
+    @objc private func connectionHelp() {
+        #if MOUNTORA_DELETE_TRIAL
+        let scope = "Experimental Finder deletion in any mode requires an explicit session opt-in, authorized USB ADB, and a separate confirmation for each file."
+        #else
+        let scope = "Downloads only."
+        #endif
+        notice("""
+        Standard · Unlock Android, use a data cable, select File Transfer and allow access. Open in Finder. USB debugging is unnecessary.
+
+        Advanced · Authorize this Mac for USB debugging, then open Android shared storage in Finder. Mountora looks for Google’s adb in standard installation locations.
+
+        Hybrid · Connect as in Standard. Authorized ADB can assist eligible reads. Finder still works over MTP when ADB is unavailable.
+
+        \(scope) Cancel Finder copies in Finder. Finder byte counts include previews and repeat reads. Check the saved file before removing the original.
+        """)
+    }
+
+    @objc private func configureADB() {
+        guard modeSwitchAllowed else {
+            notice("Finish the current transfer and eject before choosing ADB.")
+            return
+        }
+        busy = true
+        defer { busy = false; refreshActions() }
+        let picker = NSOpenPanel()
+        picker.message = "Choose Google’s adb from Android SDK Platform-Tools."
+        picker.prompt = "Use ADB"
+        guard picker.runModal() == .OK, let selection = picker.url else { return }
+        guard let verified = ADBExecutable.verified(selection) else {
+            notice("Choose an intact, executable Google-signed copy of adb.")
+            return
+        }
+        UserDefaults.standard.set(verified.path, forKey: Self.adbKey)
+        advancedAttempt = nil
+        lastADBProbe = 0
+    }
+
+    private func verifiedADB() -> URL? {
+        let saved = UserDefaults.standard.string(forKey: Self.adbKey)
+        let verified = ADBExecutable.discover(saved: saved, home: FileManager.default.homeDirectoryForCurrentUser)
+        return verified
+    }
+
+    private func showMissingADB() {
+        let alert = NSAlert()
+        alert.messageText = "Android Platform-Tools required"
+        alert.informativeText = "Download the free SDK Platform-Tools for Mac from Google. Extract the platform-tools folder into ~/Library/Android/sdk, or use Choose ADB Executable in Mountora to select its adb."
+        alert.addButton(withTitle: "Open Google’s Platform-Tools Page")
+        alert.addButton(withTitle: "Close")
+        if alert.runModal() == .alertFirstButtonReturn,
+           let page = URL(string: "https://developer.android.com/tools/releases/platform-tools") {
+            NSWorkspace.shared.open(page)
+        }
+    }
+
+    @objc private func adbDownload() {
+        if let adbTask {
+            if adbTask.isRunning { adbTask.terminate() }
+            return
+        }
+        guard connectionMode == .advanced, modeSwitchAllowed, let resources = Bundle.main.resourceURL else { return }
+        busy = true
+        refreshActions()
+        defer {
+            if adbTask == nil { busy = false; refreshActions() }
+        }
+        guard let adb = verifiedADB() else { showMissingADB(); return }
+        let python = resources.appendingPathComponent("PythonRuntime/bin/python3")
+        let script = resources.appendingPathComponent("adb_download.py")
+        let state = ADBExecutable.run(python, ["-I", "-S", "-B", script.path, adb.path, "--device-state"], timeout: 5)
+        guard let state, state.status == 0 else {
+            notice(DownloadFeedback.result(state?.status ?? 14, exited: true))
+            return
+        }
+        let prompt = NSAlert()
+        prompt.messageText = "Download from Android"
+        prompt.informativeText = "Enter the full path in shared storage. Mountora checks SHA-256 and keeps existing Mac files."
+        let field = NSTextField(string: "/storage/emulated/0/Download/")
+        field.frame.size = NSSize(width: 380, height: 24)
+        prompt.accessoryView = field
+        prompt.window.initialFirstResponder = field
+        prompt.addButton(withTitle: "Choose Destination…")
+        prompt.addButton(withTitle: "Cancel")
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        let folder = NSOpenPanel()
+        folder.canChooseFiles = false
+        folder.canChooseDirectories = true
+        folder.prompt = "Download"
+        guard folder.runModal() == .OK, let destination = folder.url,
+              ADBExecutable.hasTrustedSignature(adb), !sleeping, !quitPending else { return }
+        let task = Process()
+        task.executableURL = resources.appendingPathComponent("PythonRuntime/bin/python3")
+        task.arguments = ["-I", "-S", "-B", resources.appendingPathComponent("adb_download.py").path,
+                          adb.path, destination.path, "--progress"]
+        task.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8"]
+        let events = Pipe()
+        task.standardOutput = events
+        task.standardError = FileHandle.nullDevice
+        let file = DownloadFeedback.fileLabel(field.stringValue)
+        do {
+            let input = try Self.commandPipe()
+            let path = Data(field.stringValue.utf8)
+            guard path.count < Int(PATH_MAX), !path.contains(10), !path.contains(13) else {
+                notice("Enter a single valid Android file path.")
+                return
+            }
+            try input.fileHandleForWriting.write(contentsOf: path)
+            try input.fileHandleForWriting.close()
+            task.standardInput = input
+            let output = events.fileHandleForReading
+            output.readabilityHandler = { [weak self, weak task] handle in
+                // One byte per changed percentage, at most 101 per file.
+                guard let last = handle.availableData.last else {
+                    handle.readabilityHandler = nil
+                    return
+                }
+                guard let title = DownloadFeedback.progress(last) else { return }
+                DispatchQueue.main.async { [weak self, weak task] in
+                    guard let self, let task, self.adbTask === task else { return }
+                    self.status.title = title
+                }
+            }
+            task.terminationHandler = { [weak self] process in
+                output.readabilityHandler = nil
+                DispatchQueue.main.async {
+                    guard let self, self.adbTask === process else { return }
+                    self.adbTask = nil
+                    self.busy = false
+                    self.status.title = DownloadFeedback.result(process.terminationStatus,
+                                                                exited: process.terminationReason == .exit)
+                    self.refreshActions()
+                }
+            }
+            try task.run()
+            adbTask = task
+            transfer.title = file
+            transfer.isHidden = false
+            status.title = "Checking Android source and SHA-256…"
+            refreshActions()
+        } catch {
+            events.fileHandleForReading.readabilityHandler = nil
+            notice("Could not start ADB. Check your Platform Tools installation.")
+        }
+    }
+    #endif
+
     #if PERSONAL_USE
+    #if !PERSONAL_READ_ONLY
+    @objc private func uploadLargeFile() {
+        if let largeUploadTask {
+            largeUploadTask.cancel()
+            return
+        }
+        guard let volume, volume.isMounted, let endpoint = volume.endpoint.url,
+              !busy, !sleeping, !sessionFailed, largeUploadTask == nil else { return }
+        let picker = NSOpenPanel()
+        picker.message = "Choose a file to copy to Android under a new unique name. Mountora checks its SHA-256 before reporting success."
+        picker.prompt = "Upload and Verify"
+        guard picker.runModal() == .OK, let source = picker.url,
+              self.volume?.endpoint.password == volume.endpoint.password,
+              self.volume?.isMounted == true, !busy, !sleeping, !sessionFailed else { return }
+        let ext = source.pathExtension
+        let suffix = ext.range(of: #"\A[A-Za-z0-9]{1,16}\z"#, options: .regularExpression) != nil ? "." + ext : ""
+        guard let properties = try? source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              properties.isRegularFile == true, let size = properties.fileSize, size > 0 else {
+            notice("Choose a nonempty regular file.")
+            return
+        }
+        var request = URLRequest(url: endpoint.appendingPathComponent("Phone").appendingPathComponent("Mountora-upload" + suffix))
+        request.httpMethod = "PUT"
+        request.setValue(String(size), forHTTPHeaderField: "Content-Length")
+        request.setValue("*", forHTTPHeaderField: "If-None-Match")
+        let ticket = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        request.setValue(ticket, forHTTPHeaderField: "X-Mountora-Unique-Upload")
+        let auth = Data("finder:\(volume.endpoint.password)".utf8).base64EncodedString()
+        request.setValue("Basic " + auth, forHTTPHeaderField: "Authorization")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        configuration.timeoutIntervalForRequest = 24 * 60 * 60
+        let session = URLSession(configuration: configuration)
+        largeUploadTask = session.uploadTask(with: request, fromFile: source) { [weak self] _, response, error in
+            session.finishTasksAndInvalidate()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.largeUploadTask = nil
+                self.refreshActions()
+                let reply = response as? HTTPURLResponse
+                let name = reply?.value(forHTTPHeaderField: "Location")?.split(separator: "/").last.map(String.init)
+                if error == nil, reply?.statusCode == 201, let name,
+                   name.range(of: #"\AMountora-[0-9a-f]{32}(?:\.[A-Za-z0-9]{1,16})?\z"#,
+                              options: .regularExpression) != nil {
+                    self.notice("The copy is ready in Android storage as \(name).")
+                } else if reply?.statusCode == 412 {
+                    self.notice("That upload name is already in use. Check Android storage before retrying.")
+                } else if reply?.statusCode == 413 {
+                    self.notice("Android storage cannot accept a verified copy of this size.")
+                } else if reply?.statusCode == 507 {
+                    self.notice("Android storage reported insufficient or unverified free space.")
+                } else if reply?.statusCode == 503 {
+                    self.notice("Mountora could not confirm the copy. Keep the original, unplug and reconnect Android in File Transfer mode, then check for a new Mountora file before retrying.")
+                } else if (error as? URLError)?.code == .cancelled {
+                    self.notice("Upload cancelled. Keep the original. If Mountora asks you to reconnect, check Android storage for a new Mountora file before retrying.")
+                } else {
+                    self.notice("The upload did not complete. Keep the original and check Android storage for a new Mountora file before retrying.")
+                }
+            }
+        }
+        largeUploadTask?.resume()
+        refreshActions()
+    }
+    #endif
+
     @objc private func reviewWriteSafety() {
         let alert = NSAlert()
         alert.messageText = "Back up your Android files before connecting"
-        alert.informativeText = "This beta can upload, move, rename and delete phone files. An interruption can leave partial copies or cause data loss. Keep a verified backup, start with disposable files, and eject before unplugging."
+        alert.informativeText = "This beta can upload, move, rename and delete phone files. A phone app creating a file with the same name during a USB upload can cause data loss. An interrupted upload can leave a partial copy. Keep a verified backup, start with disposable files, and eject before unplugging."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Enable Beta Connection")
@@ -574,14 +878,73 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for item in appearanceItems { item.state = item.title == appearance.rawValue ? .on : .off }
     }
 
+    #if MOUNTORA_MTP_UPLOAD_TRIAL || MOUNTORA_FILE_MANAGEMENT_PREVIEW
+    private var relayedFinderStop: UInt32?
+
+    private func relayFinderStop(_ value: FinderBetaStatus) {
+        guard value.state == .ready,
+              ["sending", "verifying"].contains(value.uploadTrialOutcome ?? ""),
+              let handle = value.uploadAllocatedHandle, let name = value.uploadAllocatedName else {
+            relayedFinderStop = nil
+            return
+        }
+        guard relayedFinderStop != handle, let commands,
+              FinderStopObserver.isStopping(filename: name) else { return }
+        do {
+            try commands.write(contentsOf: Data("FINDER_STOP \(handle)\n".utf8))
+            relayedFinderStop = handle
+        } catch {
+            mountLog.error("stage=upload outcome=finder_stop_relay_failed")
+        }
+    }
+
+    #endif
+
     private func updateStatus(_ value: FinderBetaStatus) {
+        #if MOUNTORA_MTP_UPLOAD_TRIAL || MOUNTORA_FILE_MANAGEMENT_PREVIEW
+        relayFinderStop(value)
+        #endif
         #if MOUNTORA_UPDATER
         if value.state == .uncertainWrite { unsettledUpdateSession = true }
         #endif
         sessionStatus = value
         sessionFailed = value.state != .ready
         if sessionFailed && guardedEndpoint == nil { retryAvailable = true }
+        #if PERSONAL_READ_ONLY
+        status.title = value.state == .ready && value.deviceName == nil ? "Android connected · Read-only" : value.title
+        #else
         status.title = value.state == .ready && guardedEndpoint == nil && !Self.personal ? "Synthetic Finder volume · Read–write" : value.title
+        #endif
+        #if MOUNTORA_DELETE_TRIAL
+        if volume?.deleteTrial == true {
+            switch (value.state, value.deleteTrialOutcome) {
+            case (.ready, "deleted"): status.title = "File removed · Finder deletion enabled"
+            case (.ready, "rejected"): status.title = "Deletion refused · Check the file"
+            case (.ready, "unknown"): status.title = "Deletion outcome unknown · Check the phone"
+            case (.ready, "in-progress"): status.title = "Checking and removing the selected file…"
+            case (.ready, "awaiting-confirmation"): status.title = "Review the pending Finder deletion"
+            case (.ready, "expired"): status.title = "Confirmation expired · Retry Delete in Finder"
+            case (.ready, "canceled"): status.title = "Finder deletion canceled"
+            case (.ready, _): status.title = "Experimental Finder deletion enabled · One file at a time"
+            default: status.title = "Deletion trial interrupted · Check the phone"
+            }
+        }
+        #endif
+        #if MOUNTORA_UPLOAD_TRIAL
+        if volume?.uploadTrial == true {
+            switch (value.state, value.uploadTrialOutcome) {
+            case (.ready, "receiving"): status.title = "Receiving disposable file from Finder…"
+            case (.ready, "sending"): status.title = "Sending disposable file to Android…"
+            case (.ready, "verifying"): status.title = "Verifying Android copy by SHA-256…"
+            case (.ready, "verified"): status.title = "Upload complete · SHA-256 verified"
+            case (.ready, "refused"): status.title = "Upload refused · Destination already exists"
+            case (.ready, "failed"): status.title = "Upload interrupted or refused"
+            case (.ready, "inspect"): status.title = "Upload unconfirmed · Inspect Download for a partial file"
+            case (.ready, _): status.title = "Experimental Finder uploads enabled · Disposable files only"
+            default: status.title = "Upload session interrupted · Inspect the phone"
+            }
+        }
+        #endif
         let progress = value.transfer
         transfer.title = progress ?? ""
         transfer.isHidden = progress == nil
@@ -632,8 +995,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func monitorMount() {
         monitor?.invalidate()
         // The personal service also delivers pending Finder refreshes while the menu is closed.
-        let timer = Timer(timeInterval: (Self.personal || menuVisible) ? 2 : 8, repeats: true) { [weak self] _ in self?.sample() }
-        timer.tolerance = 0.2
+        let interval: TimeInterval = (volume?.deleteTrial == true || volume?.uploadTrial == true) ? 0.5 : (Self.personal || menuVisible ? 2 : 8)
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.sample() }
+        timer.tolerance = min(interval / 5, 0.2)
         RunLoop.main.add(timer, forMode: .common)
         monitor = timer
     }
@@ -650,6 +1014,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         startItem.isHidden = true
         safetyItem.isHidden = safetyReviewed || guardedEndpoint != nil
+        largeUploadItem?.isHidden = guardedEndpoint != nil
+        largeUploadItem?.title = largeUploadTask == nil ? "Upload a Verified Copy…" : "Cancel Upload"
+        largeUploadItem?.isEnabled = largeUploadTask != nil || (!busy && !sleeping && !sessionFailed && volume?.isMounted == true)
         #if PERSONAL_METADATA_VALIDATION
         retryItem.isHidden = true
         retryItem.isEnabled = false
@@ -666,11 +1033,115 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openItem.isEnabled = !busy && !sleeping && !sessionFailed && volume?.isMounted == true
         ejectItem.isEnabled = !busy && volume != nil
         recoveryItem.isHidden = !sessionFailed
+        #if MOUNTORA_DELETE_TRIAL
+        let deleteExpired = volume?.deleteTrial == true && sessionStatus.deleteRetryHelp != nil
+        recoveryItem.title = deleteExpired ? "How to Retry Finder Delete…" : "Recovery Steps"
+        recoveryItem.isHidden = !sessionFailed && !deleteExpired
+        #endif
+        #if PERSONAL_READ_ONLY
+        let active = connectionMode == .advanced ? "ADB" :
+            (volume == nil ? connectionMode.rawValue :
+                (connectionMode == .hybrid && sessionStatus.readBackend == "adb" ? "MTP + ADB" : "MTP"))
+        connectionItem.title = "Connection Mode · \(active)"
+        #if MOUNTORA_DELETE_TRIAL
+        configureADBItem.isHidden = false
+        #else
+        configureADBItem.isHidden = connectionMode == .standard
+        #endif
+        configureADBItem.isEnabled = modeSwitchAllowed
+        for item in modeItems {
+            item.state = item.title == connectionMode.rawValue ? .on : .off
+            item.isEnabled = !busy && !sleeping && !quitPending
+        }
+        adbDownloadItem.isHidden = connectionMode != .advanced
+        adbDownloadItem.title = adbTask == nil ? "Download from Android…" : "Cancel Download"
+        adbDownloadItem.isEnabled = adbTask != nil || modeSwitchAllowed
+        if connectionMode == .advanced {
+            retryItem.isHidden = volume != nil
+            retryItem.isEnabled = canStart
+        }
+        #if MOUNTORA_DELETE_TRIAL
+        #if MOUNTORA_UPLOAD_TRIAL
+        #if MOUNTORA_MTP_UPLOAD_TRIAL
+        uploadTrialItem.isHidden = false
+        uploadTrialItem.isEnabled = modeSwitchAllowed &&
+            (connectionMode == .advanced ? advancedTarget != nil : attachment.interface != nil)
+        #elseif MOUNTORA_FILE_MANAGEMENT_PREVIEW
+        uploadTrialItem.isHidden = connectionMode == .standard
+        uploadTrialItem.isEnabled = modeSwitchAllowed &&
+            (connectionMode == .advanced ? advancedTarget != nil :
+                connectionMode == .hybrid && attachment.interface != nil)
+        #else
+        uploadTrialItem.isHidden = connectionMode != .advanced
+        uploadTrialItem.isEnabled = modeSwitchAllowed && advancedTarget != nil
+        #endif
+        #endif
+        if volume?.deleteTrial == true {
+            deleteTrialItem.title = "Finder deletion enabled until eject"
+            deleteTrialItem.isEnabled = false
+        } else {
+            deleteTrialItem.title = "Enable Finder Deletion for This Session…"
+            let standardEjectHelp = connectionMode == .standard && volume?.isMounted == true &&
+                !busy && !sleeping && !quitPending && !sessionFailed
+            deleteTrialItem.isEnabled = standardEjectHelp ||
+                (modeSwitchAllowed && (connectionMode != .advanced || advancedTarget != nil))
+        }
+        #endif
+        #endif
     }
+
+    #if PERSONAL_READ_ONLY
+    private func observeAdvanced() {
+        guard !busy, !sleeping, !scanningAttachment, !quitPending,
+              ProcessInfo.processInfo.systemUptime - lastADBProbe >= 2 else { return }
+        lastADBProbe = ProcessInfo.processInfo.systemUptime
+        scanningAttachment = true
+        let saved = UserDefaults.standard.string(forKey: Self.adbKey)
+        let resources = Bundle.main.resourceURL
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let adb = ADBExecutable.discover(saved: saved, home: FileManager.default.homeDirectoryForCurrentUser)
+            let answer = adb.flatMap { binary in
+                resources.flatMap { folder in
+                    ADBExecutable.run(folder.appendingPathComponent("PythonRuntime/bin/python3"),
+                      ["-I", "-S", "-B", folder.appendingPathComponent("adb_download.py").path,
+                       binary.path, "--mount-state"], timeout: 5)
+                }
+            }
+            let key = answer?.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.scanningAttachment = false
+                guard self.connectionMode == .advanced, !self.sleeping, !self.quitPending else { return }
+                if let adb, answer?.status == 0, let key, key.count == 64 {
+                    if self.volume != nil, self.advancedTarget?.1 != key {
+                        self.updateStatus(FinderBetaStatus(state: .usbLost))
+                        self.eject()
+                    }
+                    self.advancedTarget = (adb, key)
+                    if self.volume == nil { self.startConnection(automatic: true) }
+                } else {
+                    self.advancedTarget = nil
+                    self.advancedAttempt = nil
+                    if self.volume != nil {
+                        self.updateStatus(FinderBetaStatus(state: .usbLost))
+                        self.eject()
+                    } else {
+                        self.status.title = adb == nil ? "ADB unavailable · Install Google’s Platform-Tools" :
+                            DownloadFeedback.result(answer?.status ?? 14, exited: true)
+                    }
+                }
+                self.refreshActions()
+            }
+        }
+    }
+    #endif
 
     #if PERSONAL_USE
     private func observeAttachment() {
         guard safetyReviewed else { return }
+        #if PERSONAL_READ_ONLY
+        if connectionMode == .advanced { observeAdvanced(); return }
+        #endif
         guard !sleeping, !scanningAttachment, !quitPending else { return }
         scanningAttachment = true
         #if PERSONAL_AGENT_TEST
@@ -684,11 +1155,15 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scanningAttachment = false
+                #if PERSONAL_READ_ONLY
+                guard self.connectionMode != .advanced else { return }
+                #endif
                 guard !self.sleeping, !self.quitPending else { return }
                 if self.lastAttachment != snapshot {
                     switch snapshot {
                     case .absent: mountLog.info("stage=attachment outcome=absent")
-                    case .unavailable: mountLog.info("stage=attachment outcome=ambiguous_or_unavailable")
+                    case .unavailable: mountLog.info("stage=attachment outcome=unavailable")
+                    case .competingInterfaces: mountLog.info("stage=attachment outcome=competing_interfaces")
                     case .present(_, nil): mountLog.info("stage=attachment outcome=waiting_for_file_transfer")
                     case .present: mountLog.info("stage=attachment outcome=file_transfer_ready")
                     }
@@ -708,9 +1183,12 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         return
                     }
                 }
-                if !self.busy, self.volume == nil, !self.attachment.attempted,
-                   self.attachment.interface == nil, !self.sessionFailed {
-                    self.status.title = "Waiting for Android File Transfer"
+                if !self.busy, self.volume == nil {
+                    if snapshot == .competingInterfaces {
+                        self.status.title = "Connect only one phone or camera to continue"
+                    } else if !self.attachment.attempted, self.attachment.interface == nil, !self.sessionFailed {
+                        self.status.title = "Waiting for Android File Transfer"
+                    }
                 }
                 self.startConnection(automatic: true)
             }
@@ -720,14 +1198,242 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func start() { startConnection(automatic: false) }
 
-    private func startConnection(automatic: Bool) {
+    #if MOUNTORA_DELETE_TRIAL
+    private struct DeleteTrialReply: Decodable {
+        let accepted: Bool?
+        let expired: Bool?
+        let error: String?
+    }
+
+    @objc private func confirmDeleteTrial() {
+        let mode = connectionMode
+        if mode == .standard, volume?.isMounted == true, volume?.deleteTrial == false {
+            notice("Standard browsing works without USB debugging. Experimental deletion requires authorized USB debugging on this Mac. Finish any copy, eject the Finder volume, then choose Enable Finder Deletion for This Session again.")
+            return
+        }
+        guard modeSwitchAllowed else { return }
+        let advancedKey = advancedTarget?.1
+        let interface = attachment.interface
+        if mode == .advanced && advancedKey == nil { return }
+        if mode != .advanced, interface == nil {
+            notice("Connect the unlocked Android device in File Transfer mode. Enable USB debugging and authorize this Mac before starting a deletion session.")
+            return
+        }
+        if mode != .advanced && verifiedADB() == nil { showMissingADB(); return }
+        let requirement: String
+        switch mode {
+        case .standard:
+            requirement = "Browsing and downloads stay on MTP and normally work without USB debugging. For this deletion session only, enable USB debugging and authorize this Mac. Mountora verifies the file over both transports and uses ADB to delete it. Only primary shared-storage files from 1 byte to 4 MiB are eligible."
+        case .hybrid:
+            requirement = "Hybrid must match the selected file through MTP and authorized USB ADB. Only primary shared-storage files from 1 byte to 4 MiB are eligible. ADB performs the deletion."
+        case .advanced:
+            requirement = "Authorized USB ADB performs the deletion."
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Enable experimental Finder deletion?"
+        alert.informativeText = """
+        Use only disposable files. Select one file and use Finder’s ordinary Delete command. Mountora will ask you to approve the exact file before it is permanently deleted. There is no Trash or undo. A replacement at the same path can still be removed if it races the last check.
+
+        \(requirement)
+
+        Eject the volume to end this session.
+        """
+        alert.addButton(withTitle: "Keep Read-Only")
+        alert.addButton(withTitle: "Enable This Session")
+        busy = true
+        let consent = alert.runModal() == .alertSecondButtonReturn
+        busy = false
+        refreshActions()
+        guard consent, modeSwitchAllowed, connectionMode == mode else { return }
+        if mode == .advanced {
+            guard advancedTarget?.1 == advancedKey else { return }
+        } else if attachment.interface != interface {
+            notice("The USB connection changed. Check File Transfer and ADB authorization, then enable deletion again.")
+            return
+        }
+        startConnection(automatic: false, deleteTrial: true)
+    }
+
+    #if MOUNTORA_UPLOAD_TRIAL
+    private static var adbUploadAgentDigest: String? {
+        #if MOUNTORA_MTP_UPLOAD_TRIAL || MOUNTORA_FILE_MANAGEMENT_PREVIEW
+        return Bundle.main.object(forInfoDictionaryKey: "MountoraADBUploadAgentSHA256") as? String
+        #else
+        return ProcessInfo.processInfo.environment["MOUNTORA_UPLOAD_AGENT_SHA256"]
+        #endif
+    }
+
+    @objc private func confirmUploadTrial() {
+        #if MOUNTORA_MTP_UPLOAD_TRIAL
+        if connectionMode == .standard {
+            guard modeSwitchAllowed, let interface = attachment.interface else { return }
+            guard FinderStopObserver.isAvailable else {
+                notice("Allow this private build in System Settings → Privacy & Security → Accessibility to observe Finder’s Stop control. Then enable the disposable upload session again.")
+                return
+            }
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = "Enable one experimental Standard MTP upload?"
+            alert.informativeText = """
+            Use one disposable, nonempty .bin file up to 8 MiB with a fresh name made from Mountora-Upload- and 16 to 32 lowercase hexadecimal characters. Paste it into Phone → Download. Keep other apps and devices from writing there. Android MTP may overwrite a file created with the same name after Mountora checks. This makes the experiment unsuitable for personal files. Finder Stop may leave a partial copy. Inspect the exact destination after any interruption. Mountora leaves uncertain files in place. Deletion requires its own session.
+            """
+            alert.addButton(withTitle: "Keep Read-Only")
+            alert.addButton(withTitle: "Enable This Session")
+            busy = true
+            let consent = alert.runModal() == .alertSecondButtonReturn
+            busy = false
+            refreshActions()
+            guard consent, modeSwitchAllowed, connectionMode == .standard, attachment.interface == interface else { return }
+            startConnection(automatic: false, uploadTrial: true)
+            return
+        }
+        #endif
+        let mode = connectionMode
+        let advancedKey = advancedTarget?.1
+        let interface = attachment.interface
+        guard modeSwitchAllowed else { return }
+        if mode == .advanced {
+            guard advancedKey != nil else { return }
+        } else if mode == .hybrid {
+            guard FinderStopObserver.isAvailable, let interface, verifiedADB() != nil,
+                  PersonalAttachmentRegistry.compositeIdentity(interface) != nil else {
+                notice("Hybrid uploads require Accessibility permission to observe Finder Stop and Google Platform-Tools with USB debugging authorized on the same phone.")
+                return
+            }
+        } else { return }
+        let alert = NSAlert()
+        let digest = Self.adbUploadAgentDigest ?? ""
+        guard digest.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else {
+            alert.messageText = "The disposable upload test agent is unavailable"
+            alert.informativeText = "This trial requires the approved Android test executable and its SHA-256 before uploads can be enabled."
+            alert.runModal()
+            return
+        }
+        alert.alertStyle = .critical
+        alert.messageText = mode == .hybrid ? "Enable one experimental Hybrid Finder upload?" : "Enable experimental Finder uploads?"
+        let hybridGuidance = mode == .hybrid
+            ? " Finder browses over MTP. The same phone’s authorized ADB connection performs the upload. If Finder cannot verify the exact MTP destination afterward, inspect the phone."
+            : ""
+        alert.informativeText = """
+        Use only disposable, nonempty .bin files up to 8 MiB named Mountora-Upload- followed by 16 to 32 lowercase hexadecimal characters. Copy directly into Phone → Download. Mountora creates a new filename exclusively and verifies the finished file by SHA-256. The file is visible while bytes arrive. Cancellation or disconnection can leave an incomplete file. Check the exact destination before taking any further action. The trial will not retry or remove that file. Deletion requires its own session.\(hybridGuidance)
+        """
+        alert.addButton(withTitle: "Keep Read-Only")
+        alert.addButton(withTitle: "Enable This Session")
+        busy = true
+        let consent = alert.runModal() == .alertSecondButtonReturn
+        busy = false
+        refreshActions()
+        guard consent, modeSwitchAllowed, connectionMode == mode else { return }
+        if mode == .advanced {
+            guard advancedTarget?.1 == advancedKey else { return }
+        } else {
+            guard attachment.interface == interface else { return }
+        }
+        startConnection(automatic: false, uploadTrial: true)
+    }
+    #endif
+
+    private func confirmFinderDelete(_ pending: FinderBetaStatus.PendingDelete, volume: FinderVolume,
+                                     sampledAt: TimeInterval) {
+        let remaining = pending.seconds - (ProcessInfo.processInfo.systemUptime - sampledAt)
+        guard !busy, !sleeping, !quitPending, remaining.isFinite, remaining > 0,
+              lastDeleteTicket != pending.ticket, let commands, let replies else { return }
+        lastDeleteTicket = pending.ticket
+        busy = true
+        refreshActions()
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Permanently delete “\(pending.name)”?"
+        alert.informativeText = """
+        \(pending.path)
+        \(pending.size) bytes
+
+        This file will be removed from Android immediately. There is no Trash or undo. A replacement at the same path can still be removed if it races the last check.
+
+        If this confirmation expires, dismiss Finder’s error and choose Delete again.
+        """
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Delete Permanently")
+        let timer = Timer(timeInterval: min(remaining, 22), repeats: false) { _ in
+            if NSApplication.shared.modalWindow === alert.window {
+                NSApplication.shared.stopModal(withCode: .abort)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        timer.invalidate()
+        if response == .abort {
+            // Do not send a denial for an expired prompt. The worker
+            // owns expiry and will report it on the next status sample.
+            busy = false
+            status.title = "Confirmation expired · Retry Delete in Finder"
+            refreshActions()
+            sample()
+            return
+        }
+        let approved = response == .alertSecondButtonReturn && !sleeping &&
+            !quitPending && self.volume?.mountpoint == volume.mountpoint
+        let command = "\(approved ? "APPROVE" : "DENY") \(pending.ticket)\n"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result {
+                try commands.write(contentsOf: Data(command.utf8))
+                return try JSONDecoder().decode(DeleteTrialReply.self, from: Self.line(replies, timeout: 3, limit: 8192))
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                guard self.volume?.mountpoint == volume.mountpoint else { return }
+                switch result {
+                case .success(let reply):
+                    if reply.accepted == true {
+                        self.status.title = approved ? "Checking approved file…" : "Finder deletion canceled"
+                    } else if reply.expired == true {
+                        self.status.title = "Confirmation expired · Retry Delete in Finder"
+                    } else {
+                        self.status.title = reply.error ?? "Finder deletion decision refused"
+                    }
+                    self.refreshActions()
+                    self.sample()
+                case .failure:
+                    self.status.title = "Deletion outcome unknown · Check the phone"
+                    self.eject()
+                }
+            }
+        }
+    }
+    #endif
+
+    private func startConnection(automatic: Bool, deleteTrial: Bool = false, uploadTrial: Bool = false) {
+        let advanced: (URL, String)?
+        #if PERSONAL_READ_ONLY
+        advanced = connectionMode == .advanced ? advancedTarget : nil
+        if connectionMode == .advanced, advanced == nil {
+            if !automatic { lastADBProbe = 0; observeAdvanced() }
+            return
+        }
+        #else
+        advanced = nil
+        #endif
         #if MOUNTORA_UPDATER
         guard !updateHandoff else { return }
         #endif
         guard guardedEndpoint == nil && !busy && !sleeping && volume == nil && !quitPending else { return }
         #if PERSONAL_USE
-        guard safetyReviewed, let selected = attachment.admit(automatic: automatic) else { return }
-        let expected: UInt64? = selected
+        guard safetyReviewed else { return }
+        let expected: UInt64?
+        if let advanced {
+            #if PERSONAL_READ_ONLY
+            guard !automatic || advancedAttempt != advanced.1 else { return }
+            advancedAttempt = advanced.1
+            #endif
+            expected = nil
+        } else {
+            guard let selected = attachment.admit(automatic: automatic) else { return }
+            expected = selected
+        }
         mountLog.info("stage=mount_attempt automatic=\(automatic, privacy: .public)")
         #else
         let expected: UInt64? = nil
@@ -742,11 +1448,21 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         busy = true
         sessionFailed = false
         status.title = Self.personal ? "Opening Android in Finder…" : "Opening synthetic Finder volume…"
+        #if PERSONAL_READ_ONLY
+        let hybridReads = connectionMode == .hybrid
+        let mtpADB = (hybridReads || (deleteTrial && connectionMode == .standard)) ? verifiedADB() : nil
+        #else
+        let hybridReads = false
+        let mtpADB: URL? = nil
+        #endif
         refreshActions()
         DispatchQueue.global(qos: .userInitiated).async { [weak self, lease] in
             do {
                 if injectFailure { throw FinderBetaError.mountDenied }
-                let (worker, input, result, mounted) = try Self.startSession(lease: lease, expectedInterface: expected)
+                if deleteTrial || (uploadTrial && hybridReads), advanced == nil, mtpADB == nil { throw PersonalLaunchFailure(status: 14) }
+                let (worker, input, result, mounted) = try Self.startSession(
+                    lease: lease, expectedInterface: expected, mtpADB: mtpADB, hybridReads: hybridReads,
+                    advancedADB: advanced, deleteTrial: deleteTrial, uploadTrial: uploadTrial)
                 DispatchQueue.main.async {
                     self?.process = worker
                     worker.terminationHandler = { [weak self] child in
@@ -764,7 +1480,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self?.busy = false
                     #if PERSONAL_USE
                     self?.mountedInterface = expected
-                    if self?.attachment.interface != expected {
+                    if advanced == nil, self?.attachment.interface != expected {
                         self?.updateStatus(FinderBetaStatus(state: .modeChanged))
                         self?.eject()
                         return
@@ -786,10 +1502,18 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         return
                     }
                     self?.updateStatus(FinderBetaStatus(state: .workerExited))
+                    #if MOUNTORA_DELETE_TRIAL
+                    if deleteTrial {
+                        let detail = (error as? PersonalLaunchFailure)?.message ??
+                            "Check File Transfer and authorize USB debugging for this Mac before trying again."
+                        self?.notice("The deletion-enabled session did not start. \(detail)")
+                    }
+                    #endif
                     if Self.personal {
                         mountLog.error("stage=mount_attempt outcome=failed")
                         #if PERSONAL_USE
-                        if automatic, let expected, (error as? PersonalLaunchFailure)?.allowsStorageRetry == true {
+                        if automatic, let expected, let failure = error as? PersonalLaunchFailure,
+                           failure.allowsStorageRetry {
                             self?.attachment.offerStorageRetry(after: expected)
                         }
                         #endif
@@ -1006,10 +1730,15 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         var message: String {
             switch status {
-            case 41: return "No storage exposed. Unlock Android, select File Transfer, allow data access if prompted, then choose Manual Retry."
-            case 42: return "Internal storage could not be identified"
+            #if PERSONAL_READ_ONLY
+        case 10...14: return DownloadFeedback.result(status, exited: true)
+        case 15: return "ADB does not match the mounted Android device · Reconnect only the intended phone"
+        #endif
+        case 41: return "Android storage is not available. Keep the phone unlocked, select File Transfer and tap Allow if asked. If it stays unavailable, reconnect the cable."
+            case 42: return "Android presented multiple or unrecognized storage volumes"
+            case 48: return "Android listed storage but could not open it. Check Android storage, then reconnect."
             case 43: return "Connect a compatible Android device in File Transfer mode"
-            case 45: return "The existing Android USB agent owns the connection"
+            case 45: return "Android is in use by another Mountora session. Eject that session, then retry."
             case 46: return "USB changed while checking storage. Check File Transfer, then choose Manual Retry."
             case 47: return "Interrupted write. Unplug and reconnect Android, then check the destination before retrying."
             default: return "Android USB Agent unavailable"
@@ -1027,8 +1756,37 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return pipe
     }
 
-    static func startSession(lease: FinderBetaExclusiveLease, expectedInterface: UInt64? = nil) throws -> (Process, FileHandle, FileHandle, FinderVolume) {
+    static func startSession(lease: FinderBetaExclusiveLease, expectedInterface: UInt64? = nil,
+                             mtpADB: URL? = nil, hybridReads: Bool = false,
+                             advancedADB: (URL, String)? = nil,
+                             deleteTrial: Bool = false, uploadTrial: Bool = false) throws -> (Process, FileHandle, FileHandle, FinderVolume) {
         guard let resources = Bundle.main.resourceURL else { throw FinderBetaError.invalidSession }
+        #if MOUNTORA_UPLOAD_TRIAL
+        #if MOUNTORA_MTP_UPLOAD_TRIAL
+        let mtpUpload = uploadTrial && expectedInterface != nil && advancedADB == nil && !hybridReads
+        #else
+        let mtpUpload = false
+        #endif
+        let adbUpload = uploadTrial && advancedADB != nil && expectedInterface == nil
+        let hybridUpload = uploadTrial && hybridReads && expectedInterface != nil && advancedADB == nil && mtpADB != nil
+        guard !uploadTrial || (!deleteTrial && (hybridUpload || ((mtpUpload || adbUpload) && mtpADB == nil && !hybridReads)))
+        else { throw FinderBetaError.invalidSession }
+        #else
+        guard !uploadTrial else { throw FinderBetaError.invalidSession }
+        #endif
+        #if PERSONAL_READ_ONLY
+        let composite = mtpADB == nil ? nil : expectedInterface.flatMap(PersonalAttachmentRegistry.compositeIdentity)
+        #endif
+        #if MOUNTORA_UPLOAD_TRIAL
+        if hybridUpload && composite == nil { throw PersonalLaunchFailure(status: 12) }
+        #endif
+        #if MOUNTORA_DELETE_TRIAL
+        if deleteTrial && advancedADB == nil && composite == nil { throw PersonalLaunchFailure(status: 12) }
+        guard !deleteTrial || advancedADB == nil || (expectedInterface == nil && mtpADB == nil)
+        else { throw FinderBetaError.invalidSession }
+        #else
+        guard !deleteTrial else { throw FinderBetaError.invalidSession }
+        #endif
         let worker = Process(), commands = try commandPipe(), replies = Pipe()
         worker.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         #if PERSONAL_USE
@@ -1057,6 +1815,47 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         #if PERSONAL_METADATA_VALIDATION
         worker.environment?["MACDROIDBRIDGE_METADATA_EVIDENCE"] = "1"
+        #elseif PERSONAL_READ_ONLY
+        worker.environment?["MOUNTORA_DOWNLOADS_ONLY"] = "1"
+        #if MOUNTORA_MTP_UPLOAD_TRIAL
+        if mtpUpload { worker.environment?["MOUNTORA_MTP_UPLOAD_TRIAL"] = "1" }
+        #endif
+        if let advancedADB {
+            worker.environment?["MOUNTORA_ADVANCED_ADB"] = advancedADB.0.path
+            worker.environment?["MOUNTORA_ADVANCED_KEY"] = advancedADB.1
+            worker.environment?["HOME"] = NSHomeDirectory()
+            #if MOUNTORA_DELETE_TRIAL
+            if deleteTrial { worker.environment?["MOUNTORA_ADB_DELETE_TRIAL"] = "1" }
+            #endif
+            #if MOUNTORA_UPLOAD_TRIAL
+            if uploadTrial {
+                worker.environment?["MOUNTORA_ADB_UPLOAD_TRIAL"] = "1"
+                worker.environment?["MOUNTORA_UPLOAD_AGENT_SHA256"] = Self.adbUploadAgentDigest
+            }
+            #endif
+        }
+        if let mtpADB, let composite {
+            if hybridReads { worker.environment?["MOUNTORA_HYBRID_ADB"] = mtpADB.path }
+            worker.environment?["MOUNTORA_COMPOSITE_ID"] = composite
+            #if MOUNTORA_UPLOAD_TRIAL
+            if hybridUpload {
+                worker.environment?["HOME"] = NSHomeDirectory()
+                worker.environment?["MOUNTORA_HYBRID_UPLOAD_TRIAL"] = "1"
+                worker.environment?["MOUNTORA_UPLOAD_AGENT_SHA256"] = Self.adbUploadAgentDigest
+            }
+            #endif
+            #if MOUNTORA_DELETE_TRIAL
+            if deleteTrial {
+                worker.environment?["HOME"] = NSHomeDirectory()
+                worker.environment?["MOUNTORA_MTP_DELETE_ADB"] = mtpADB.path
+            }
+            #endif
+        }
+        #endif
+        #if MOUNTORA_FILE_MANAGEMENT_PREVIEW && MOUNTORA_UPLOAD_TRIAL
+        if adbUpload || hybridUpload {
+            worker.environment?["MOUNTORA_VERSIONED_UPLOAD_AGENT"] = "1"
+        }
         #endif
         worker.standardInput = commands
         worker.standardOutput = replies
@@ -1082,7 +1881,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             #else
             let endpoint = try JSONDecoder().decode(FinderEndpoint.self, from: line(output, timeout: 5))
             #endif
-            owned = try FinderVolume(endpoint)
+            owned = try FinderVolume(endpoint, deleteTrial: deleteTrial, uploadTrial: uploadTrial)
             try owned!.mount()
             return (worker, commands.fileHandleForWriting, output, owned!)
         } catch {
@@ -1115,7 +1914,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static func readStatus(commands: FileHandle, replies: FileHandle, volume: FinderVolume) throws -> FinderBetaStatus {
         try commands.write(contentsOf: Data("STATUS\n".utf8))
         let status = try JSONDecoder().decode(FinderBetaStatus.self, from: line(replies, timeout: 2, limit: 8192))
-        if personal, status.state == .ready, let parts = status.refreshDirectory {
+        if personal, !volume.deleteTrial, status.state == .ready, let parts = status.refreshDirectory {
             volume.refreshDirectory(parts)
         }
         return status
@@ -1128,6 +1927,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sampling = true
         let expectedMount = volume.mountpoint
         DispatchQueue.global(qos: .utility).async { [weak self] in
+            let sampledAt = ProcessInfo.processInfo.systemUptime
             let answer = try? Self.readStatus(commands: commands, replies: replies, volume: volume)
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -1137,12 +1937,21 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.updateStatus(state)
                     if Self.personal, state.state != .ready { self.eject() }
                 }
+                #if MOUNTORA_DELETE_TRIAL
+                if let pending = answer?.deleteTrialPending, self.volume?.mountpoint == expectedMount,
+                   volume.deleteTrial {
+                    self.confirmFinderDelete(pending, volume: volume, sampledAt: sampledAt)
+                }
+                #endif
             }
         }
     }
 
     @objc private func willSleep(_ note: Notification? = nil) {
         sleeping = true
+        #if PERSONAL_READ_ONLY
+        if let adbTask, adbTask.isRunning { adbTask.terminate() }
+        #endif
         #if PERSONAL_USE
         attachmentTimer?.invalidate()
         attachmentTimer = nil
@@ -1214,6 +2023,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     } else {
                         self.status.title = "Session stopped"
                     }
+                    #if MOUNTORA_DELETE_TRIAL
+                    if current.deleteTrial && (self.sessionFailed || !workerClosed) {
+                        self.status.title = "Deletion trial interrupted · Check the phone"
+                    }
+                    #endif
                     self.transfer.isHidden = true
                     if self.guardedEndpoint != nil {
                         FileHandle.standardInput.readabilityHandler = nil
@@ -1253,9 +2067,12 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     #if MOUNTORA_UPDATER
     private func updateIsSafe() -> Bool {
+        #if PERSONAL_READ_ONLY
+        guard adbTask == nil else { return false }
+        #endif
         // GET progress is cumulative, so it cannot prove that a mounted
         // Finder session is idle. Require a normal eject and no attachment.
-        !busy && !sleeping && !quitPending && volume == nil && process == nil &&
+        return !busy && !sleeping && !quitPending && volume == nil && process == nil &&
             !unsettledUpdateSession && sessionStatus.state != .uncertainWrite &&
             PersonalAttachmentRegistry.observe(previousKey: attachment.key) == .absent
     }
@@ -1360,8 +2177,18 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
 
     @objc private func showRecovery() {
+        #if MOUNTORA_DELETE_TRIAL
+        if volume?.deleteTrial == true, let help = sessionStatus.deleteRetryHelp {
+            notice(help)
+            return
+        }
+        #endif
         if Self.personal {
+            #if PERSONAL_READ_ONLY
+            notice("Stop the copy in Finder, eject if mounted, then reconnect, unlock Android and choose File Transfer. Choose Manual Retry if needed. Check the Mac destination for partial files before retrying. Nothing is queued for upload.")
+            #else
             notice("After eject, unplug and reconnect the Android device, unlock it, and choose File Transfer. Verify the destination of any interrupted writes before selecting Manual Retry.")
+            #endif
         } else {
             notice(sessionStatus.recovery(guarded: guardedEndpoint != nil))
         }
@@ -1595,6 +2422,15 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = try FinderBetaExclusiveLease()
             throw FinderBetaError.unexpectedVolume
         } catch FinderBetaError.sessionBusy { }
+        #if MOUNTORA_DELETE_TRIAL
+        let expired = try decoder.decode(FinderBetaStatus.self, from:
+            Data(#"{"state":"ready","sentToFinder":0,"deleteTrialOutcome":"expired"}"#.utf8))
+        let unknown = try decoder.decode(FinderBetaStatus.self, from:
+            Data(#"{"state":"ready","sentToFinder":0,"deleteTrialOutcome":"unknown"}"#.utf8))
+        guard expired.deleteRetryHelp?.contains("choose Delete again in Finder") == true,
+              unknown.deleteRetryHelp == nil else { throw FinderBetaError.serviceUnavailable }
+        print("PASS expired deletion has retry guidance and unknown outcomes have none")
+        #endif
         print("PASS appearance, measured status, reconnect suppression and duplicate-session gate")
     }
 

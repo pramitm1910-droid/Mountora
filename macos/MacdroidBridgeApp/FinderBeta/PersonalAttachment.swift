@@ -1,14 +1,19 @@
 import Foundation
 import IOKit
+#if PERSONAL_READ_ONLY
+import CryptoKit
+#endif
 
 enum PersonalAttachmentObservation: Equatable {
     case absent
     case unavailable
+    case competingInterfaces
     case present(key: String, interface: UInt64?)
 }
 
 struct PersonalAttachmentAdmission {
     private enum StorageRetry { case available, waitingForNewInterface, consumed }
+    private static let detachConfirmation: TimeInterval = 1.5
 
     private(set) var key: String?
     private(set) var interface: UInt64?
@@ -25,12 +30,12 @@ struct PersonalAttachmentAdmission {
 
     mutating func observe(_ sample: PersonalAttachmentObservation, at now: TimeInterval) {
         switch sample {
-        case .unavailable:
+        case .unavailable, .competingInterfaces:
             interface = nil
             absentSince = nil
         case .absent:
             interface = nil
-            if let absentSince, now - absentSince >= 1.5 {
+            if let absentSince, now - absentSince >= Self.detachConfirmation {
                 key = nil
                 attemptedInterface = nil
                 storageRetry = .available
@@ -38,8 +43,12 @@ struct PersonalAttachmentAdmission {
                 absentSince = now
             }
         case let .present(id, available):
+            // A verified replacement can arrive on the poll that would have
+            // confirmed detachment. Short mode changes still consume the attempt.
+            let returnedAfterDetach = absentSince.map { now - $0 >= Self.detachConfirmation } == true
+                && available != nil && available != attemptedInterface
             absentSince = nil
-            if key != id {
+            if key != id || returnedAfterDetach {
                 key = id
                 attemptedInterface = nil
                 storageRetry = .available
@@ -82,9 +91,14 @@ enum PersonalAttachmentRegistry {
         return IORegistryEntryGetRegistryEntryID(service, &value) == KERN_SUCCESS && value != 0 ? value : nil
     }
 
-    private static func inventory(_ kind: String, imageInterfaces: Bool = false) throws -> [Entry] {
+    private static func inventory(_ kind: String, imageInterfaces: Bool = false,
+                                  adbInterfaces: Bool = false) throws -> [Entry] {
         guard let query = IOServiceMatching(kind) else { throw ProbeFailure.invalidInventory }
         if imageInterfaces { (query as NSMutableDictionary)[kIOPropertyMatchKey] = ["bInterfaceClass": 6] }
+        if adbInterfaces {
+            (query as NSMutableDictionary)[kIOPropertyMatchKey] = [
+                "bInterfaceClass": 255, "bInterfaceSubClass": 66, "bInterfaceProtocol": 1]
+        }
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, query, &iterator) == KERN_SUCCESS else {
             throw ProbeFailure.invalidInventory
@@ -103,7 +117,7 @@ enum PersonalAttachmentRegistry {
                   IORegistryEntryCreateCFProperties(service, &raw, kCFAllocatorDefault, 0) == KERN_SUCCESS,
                   let properties = raw?.takeRetainedValue() as? [String: Any] else { throw ProbeFailure.invalidInventory }
             var parentID: UInt64?
-            if imageInterfaces {
+            if imageInterfaces || adbInterfaces {
                 var parent: io_registry_entry_t = 0
                 guard IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS,
                       parent != 0 else { throw ProbeFailure.invalidInventory }
@@ -117,6 +131,24 @@ enum PersonalAttachmentRegistry {
         guard IOIteratorIsValid(iterator) != 0 else { throw ProbeFailure.invalidInventory }
         return result
     }
+
+    #if PERSONAL_READ_ONLY
+    // Bind the selected MTP interface to an ADB sibling on this attachment.
+    // Never persist a serial or accept a model name as proof of identity.
+    static func compositeIdentity(_ interface: UInt64) -> String? {
+        do {
+            let images = try inventory("IOUSBHostInterface", imageInterfaces: true)
+            let debug = try inventory("IOUSBHostInterface", adbInterfaces: true)
+            guard let parent = images.first(where: { $0.id == interface })?.parent,
+                  debug.filter({ $0.parent == parent }).count == 1,
+                  let phone = try inventory("IOUSBHostDevice").first(where: { $0.id == parent }),
+                  let port = phone.properties["locationID"] as? NSNumber, port.uint64Value != 0,
+                  let serial = phone.properties["USB Serial Number"] as? String, !serial.isEmpty else { return nil }
+            let identity = Data("\(port.stringValue):\(serial)".utf8)
+            return SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
+        } catch { return nil }
+    }
+    #endif
 
     /// Read registry descriptors only. This never claims a USB interface.
     static func observe(previousKey: String?) -> PersonalAttachmentObservation {
@@ -145,6 +177,8 @@ enum PersonalAttachmentRegistry {
                 return .unavailable
             }
             return .present(key: port, interface: selection.interfaceID)
+        } catch USBTargetSelection.Rejection.competingInterface {
+            return .competingInterfaces
         } catch { return .unavailable }
     }
 }

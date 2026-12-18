@@ -48,7 +48,11 @@ struct IsolatedInstallation {
         #if PERSONAL_USE
         if testSuffix == nil {
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            #if MOUNTORA_BETA4
+            self.root = support.appendingPathComponent("Mountora.Beta4Finder", isDirectory: true)
+            #else
             self.root = support.appendingPathComponent("MacdroidBridge.LegalReview", isDirectory: true)
+            #endif
             return
         }
         #endif
@@ -89,7 +93,7 @@ struct IsolatedInstallation {
     }
 
     @discardableResult
-    func install(from package: URL, expectedManifest: String) throws -> InstallationState {
+    func install(from package: URL, expectedManifest: String, beforeActivation: () throws -> Void = {}) throws -> InstallationState {
         try locked {
             var state = try loadState()
             let manifest = try readManifest(package, id: expectedManifest)
@@ -124,6 +128,7 @@ struct IsolatedInstallation {
             // the copied app too, before it can become the active release.
             try Self.carryQuarantine(from: package, to: destination)
             #endif
+            try beforeActivation()
             if state.active != expectedManifest {
                 let prior = state.active ?? state.rollback
                 state = InstallationState(active: expectedManifest, rollback: prior == expectedManifest ? nil : prior)
@@ -161,7 +166,7 @@ struct IsolatedInstallation {
         }
         let installed = destination.appendingPathComponent(app).path
         guard value.withUnsafeBytes({
-            setxattr(installed, attribute, $0.baseAddress, count, 0, XATTR_NOFOLLOW)
+            setxattr(installed, attribute, $0.baseAddress, value.count, 0, XATTR_NOFOLLOW)
         }) == 0 else { throw InstallerError.verificationFailed }
     }
     #endif
@@ -187,6 +192,17 @@ struct IsolatedInstallation {
             let result = InstallationState(active: backup, rollback: state.active)
             try publish(result)
             return result
+        }
+    }
+
+    func restoreAfterFailure(_ previous: InstallationState, replacing pin: String) throws {
+        try locked {
+            let current = try loadState()
+            if current == previous { return }
+            guard current.active == pin, current.rollback == previous.active, let id = previous.active
+            else { throw InstallerError.busy }
+            _ = try verifyRelease(release(id), id: id)
+            try publish(previous)
         }
     }
 

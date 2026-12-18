@@ -1,3 +1,4 @@
+import Security
 import AppKit
 import Darwin
 import Foundation
@@ -21,6 +22,25 @@ struct FinderBetaStatus: Decodable {
     let deviceModel: String?
     let usbBitsPerSecond: UInt64?
     let writable: Bool?
+    let readBackend: String?
+    let uploadTrialOutcome: String?
+    let uploadAllocatedHandle: UInt32?
+    let uploadAllocatedName: String?
+    let uploadDeviceBytes: UInt64?
+    let uploadTrialError: String?
+    let deleteTrialOutcome: String?
+    struct PendingDelete: Decodable {
+        let ticket: String
+        let name: String
+        let path: String
+        let size: UInt64
+        let seconds: Double
+    }
+    let deleteTrialPending: PendingDelete?
+    var deleteRetryHelp: String? {
+        guard state == .ready, deleteTrialOutcome == "expired" else { return nil }
+        return "This request expired before removal. Dismiss any Finder error, check that the file is still present, wait three seconds and choose Delete again in Finder. Mountora will ask for a new confirmation."
+    }
     let refreshDirectory: [String]?
     struct Storage: Decodable, Equatable {
         let name: String
@@ -45,6 +65,14 @@ struct FinderBetaStatus: Decodable {
         deviceModel = nil
         usbBitsPerSecond = nil
         writable = nil
+        readBackend = nil
+        uploadTrialOutcome = nil
+        uploadAllocatedHandle = nil
+        uploadAllocatedName = nil
+        uploadDeviceBytes = nil
+        uploadTrialError = nil
+        deleteTrialOutcome = nil
+        deleteTrialPending = nil
         refreshDirectory = nil
         volumes = nil
     }
@@ -70,6 +98,13 @@ struct FinderBetaStatus: Decodable {
 
     var transfer: String? {
         guard state == .ready else { return nil }
+        if let uploadTrialOutcome {
+            if uploadTrialOutcome == "receiving", let received = uploadForwarded,
+               let total = uploadSize, total > 0 {
+                return "Received from Finder: \(Self.bytes(received)) of \(Self.bytes(total))"
+            }
+            return nil
+        }
         if let sent = uploadForwarded, let total = uploadSize, total > 0, sent <= total {
             if sent == total { return "Upload data forwarded · Verifying" }
             return "Forwarded to worker: \(Self.bytes(sent)) of \(Self.bytes(total))"
@@ -189,3 +224,99 @@ struct FinderBetaMountRecord: Codable, Equatable {
         }
     }
 }
+
+#if PERSONAL_READ_ONLY
+enum ADBExecutable {
+    private static let rule = #"anchor apple generic and certificate leaf[subject.OU] = "EQHXZ8M8AV" and identifier "adb""#
+
+    static func discover(saved: String?, home: URL) -> URL? {
+        let explicit = saved.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+        let candidates = [explicit, home.appendingPathComponent("Library/Android/sdk/platform-tools/adb"),
+            URL(fileURLWithPath: "/opt/homebrew/bin/adb"), URL(fileURLWithPath: "/usr/local/bin/adb")]
+        for case let candidate? in candidates {
+            if let checked = verified(candidate) { return checked }
+        }
+        return nil
+    }
+
+    static func hasTrustedSignature(_ url: URL) -> Bool {
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        guard url.lastPathComponent == "adb",
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              FileManager.default.isExecutableFile(atPath: url.path),
+              SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              let requirement,
+              SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code
+        else { return false }
+        return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess
+    }
+
+    static func verified(_ location: URL) -> URL? {
+        let url = location.resolvingSymlinksInPath()
+        guard hasTrustedSignature(url),
+              let result = run(url, ["version"], timeout: 2), result.status == 0,
+              result.output.hasPrefix("Android Debug Bridge version ")
+        else { return nil }
+        return url
+    }
+
+    static func run(_ executable: URL, _ arguments: [String], timeout: TimeInterval) -> (status: Int32, output: String)? {
+        let task = Process()
+        let pipe = Pipe()
+        let finished = DispatchSemaphore(value: 0)
+        task.executableURL = executable
+        task.arguments = arguments
+        task.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(), "LANG": "C"]
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        task.terminationHandler = { _ in finished.signal() }
+        do { try task.run() } catch { return nil }
+        guard finished.wait(timeout: .now() + timeout) == .success else {
+            if task.isRunning { task.terminate() }
+            return nil
+        }
+        guard task.terminationReason == .exit else { return nil }
+        let output = (try? pipe.fileHandleForReading.read(upToCount: 4096)) ?? Data()
+        return (task.terminationStatus, String(decoding: output, as: UTF8.self))
+    }
+}
+
+enum DownloadFeedback {
+    static func fileLabel(_ path: String) -> String {
+        let name = (path as NSString).lastPathComponent
+        let clean = name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0)
+            && !CharacterSet.newlines.contains($0) }
+        let text = String(String.UnicodeScalarView(clean)).prefix(40)
+        return text.isEmpty ? "Selected file" : String(text)
+    }
+
+    static func progress(_ value: UInt8) -> String? {
+        switch value {
+        case 0...99: return "Staging on Mac · \(value)%"
+        case 100: return "Checking SHA-256 and saving on Mac…"
+        default: return nil
+        }
+    }
+
+    static func result(_ code: Int32, exited: Bool) -> String {
+        guard exited else { return "Interrupted · Check the Mac folder before retrying" }
+        switch code {
+        case 0: return "Saved on Mac · SHA-256 verified"
+        case 3: return "File exists · Choose another Mac folder"
+        case 4: return "Cancelled · Check the Mac folder before retrying"
+        case 5: return "Check the Android file path, access and USB connection"
+        case 6: return "Incomplete or changed · Keep the original and retry"
+        case 7: return "Free space on the Mac or choose another folder"
+        case 8: return "Check permissions or choose a writable Mac folder"
+        case 10: return "ADB unauthorized · Unlock Android and approve the USB debugging prompt"
+        case 11: return "ADB offline · Reconnect the USB cable and retry"
+        case 12: return "ADB disconnected · Connect an Android device with USB debugging enabled"
+        case 13: return "Multiple ADB devices · Connect only the intended Android device"
+        case 14: return "ADB unavailable · Check Google’s Platform-Tools installation and USB connection"
+        default: return "Check USB authorization and the Mac folder before retrying"
+        }
+    }
+}
+#endif
