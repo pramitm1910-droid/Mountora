@@ -95,6 +95,8 @@ Install Beta 5 separately alongside earlier versions and keep their preferences 
 
 ## Architecture and contributing
 
+Start with the [stable v1.0 tracker (#19)](https://github.com/pramitm1910-droid/Mountora/issues/19) to find the highest-priority blockers and suggested first contributions.
+
 ```mermaid
 flowchart LR
     Finder <-->|Loopback WebDAV| Service[Local WebDAV service]
