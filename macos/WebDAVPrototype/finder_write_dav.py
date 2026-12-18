@@ -226,6 +226,23 @@ class GuardedFinderFiles(FinderLocalFiles):
         return item[1][offset:offset+count]
 
 
+def resolve_finder_path(metadata, parts):
+    node = metadata.root()
+    for part in parts:
+        if not node.directory:
+            raise Failure(404, 'not found')
+        key = name_key(part)
+        matches = metadata.path_matches(node, key)
+        if len(matches) > 1:
+            raise Failure(409, 'ambiguous Finder path')
+        if not matches:
+            raise Failure(404, 'not found')
+        node = matches[0]
+    if not metadata.current(node):
+        raise Failure(409, 'stale Finder identity')
+    return node
+
+
 class FinderLocks:
     """Serialize a Finder content transfer against all other mutations."""
     explicit_empty_creation = False
@@ -240,20 +257,7 @@ class FinderLocks:
         self._published_leases = ()
 
     def resolve(self, parts):
-        node = self.metadata.root()
-        for part in parts:
-            if not node.directory:
-                raise Failure(404, 'not found')
-            key = name_key(part)
-            matches = self.metadata.path_matches(node, key)
-            if len(matches) > 1:
-                raise Failure(409, 'ambiguous Finder path')
-            if not matches:
-                raise Failure(404, 'not found')
-            node = matches[0]
-        if not self.metadata.current(node):
-            raise Failure(409, 'stale Finder identity')
-        return node
+        return resolve_finder_path(self.metadata, parts)
 
     def _path(self, target):
         return tuple(name_key(part) for part in self._parts(target))

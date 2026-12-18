@@ -32,6 +32,7 @@ private struct Request: Decodable {
     var offset: UInt64?
     var count: Int?
     var stream: Bool?
+    var approveLargeUpload: Bool?
 
     func location(_ handle: UInt32?, on session: CandidateWorkerSession) throws -> WriteLocation {
         guard let handle, try handle == session.rootHandle || session.object(handle).format == 0x3001 else {
@@ -59,6 +60,13 @@ protocol PersonalListingProvider {
     func listPersonal(_ parent: UInt32) throws -> [[String: Any]]
     func streamPersonal(_ parent: UInt32, batch: ([[String: Any]]) throws -> Void) throws -> Int
     func personalStorageStatus(refresh: Bool) throws -> [[String: Any]]
+}
+
+protocol PersonalLargeUploadProvider {
+    var verifiedLargeBytes: UInt64? { get }
+    func uploadPersonal(_ native: NativeWrites, name: String, location: WriteLocation,
+                        size: UInt64, approved: Bool, checkClient: () throws -> Void,
+                        onAllocated: (UInt32) throws -> Void, read: (Int) throws -> Data) throws -> UInt32
 }
 
 protocol OrdinaryReadWindowProvider {
@@ -98,12 +106,14 @@ enum BoundedTransferInput {
 struct PersonalUploadInput {
     private var remaining: UInt64
     private var pending = false
+    private let prefetch: Bool
     let request: (Int) throws -> Void
     let receive: (Int) throws -> Data
 
-    init(size: UInt64, request: @escaping (Int) throws -> Void,
+    init(size: UInt64, prefetch: Bool = true, request: @escaping (Int) throws -> Void,
          receive: @escaping (Int) throws -> Data) {
         remaining = size
+        self.prefetch = prefetch
         self.request = request
         self.receive = receive
     }
@@ -123,7 +133,7 @@ struct PersonalUploadInput {
         remaining -= UInt64(bytes.count)
         // Only a full source response fills the current packet. A short
         // response needs the actual next capacity from UploadDataPhase.
-        if bytes.count == limit && remaining > UInt64(NativeWrites.chunk) {
+        if prefetch && bytes.count == limit && remaining > UInt64(NativeWrites.chunk) {
             try request(NativeWrites.chunk)
             pending = true
         }
@@ -144,7 +154,7 @@ enum CandidateWriteWorker {
     static func run(_ session: CandidateWorkerSession, output: FileHandle = .standardOutput,
                     host: GuardedHardwareHost? = nil, ordinary: OrdinaryFinderBoundary? = nil, personal: Bool = false, guardedInput: GuardedPipe? = nil,
                     guardedOutput: GuardedPipe? = nil,
-                    linkRate: UInt64? = nil, mutationSettled: (() throws -> Void)? = nil) throws {
+                    linkRate: UInt64? = nil, disposableMTPUpload: Bool = false, mutationSettled: (() throws -> Void)? = nil) throws {
         guard host == nil || ordinary == nil,
               (guardedInput == nil) == (guardedOutput == nil),
               host == nil || guardedInput != nil else {
@@ -159,6 +169,7 @@ enum CandidateWriteWorker {
         let connectedGeneration = session.generation
         var quarantined = false
         var reconnectRequired = false
+        var disposableAttempted = false
         func respond(to line: Data) throws {
             let request = try JSONDecoder().decode(Request.self, from: line)
             try host?.begin(request.method, parent: request.parent, handle: request.handle,
@@ -238,13 +249,20 @@ enum CandidateWriteWorker {
                         guard listing?.personalWritable == true else { throw WriteFailure.readOnly }
                         guard request.expected == nil else { throw WriteFailure.unsupported }
                     }
-                    try mutate(request, session: session, native: native, output: output, host: host, ordinary: ordinary,
-                               guardedInput: guardedInput, guardedOutput: guardedOutput, listing: listing, result: &result)
+                    if disposableMTPUpload {
+                        guard request.method == "put" else { throw WriteFailure.readOnly }
+                        guard !disposableAttempted else { throw WriteFailure.conflict }
+                        disposableAttempted = true
+                    }
+                    try mutate(request, session: session, native: native, transport: transport, output: output, host: host, ordinary: ordinary,
+                               guardedInput: guardedInput, guardedOutput: guardedOutput, listing: listing,
+                               disposableMTPUpload: disposableMTPUpload, result: &result)
                 }
             } catch let error as WriteFailure {
                 switch error {
                 case .unavailable: status = 503
                 case .unsupported: status = 501
+                case .largeUploadApproval: status = 428
                 case .readOnly: status = 403
                 case .busy, .conflict: status = 409
                 case .invalidInput, .incomplete: status = 400
@@ -252,6 +270,8 @@ enum CandidateWriteWorker {
                 case .directoryLimit:
                     status = 507
                     result["directoryLimit"] = true
+                case .rejected(0xA809) where personal && request.method == "put":
+                    status = 413
                 case .rejected(let code): status = code == 0x200C ? 507 : 409
                 case .recoveryRequired:
                     status = 503
@@ -293,6 +313,10 @@ enum CandidateWriteWorker {
                 let size = request.size ?? 0
                 log.notice("stage=worker op=\(method, privacy: .public) status=\(status, privacy: .public) bytes=\(size, privacy: .public) sendInfo=\(info, format: .hex, privacy: .public) sendObject=\(data, format: .hex, privacy: .public) quarantined=\(quarantined, privacy: .public)")
             }
+            if personal, request.method == "put",
+               let qualified = (session as? PersonalLargeUploadProvider)?.verifiedLargeBytes {
+                result["largeUploadQualifiedBytes"] = qualified
+            }
             result["status"] = status
             result["generation"] = session.generation.uuidString
             result["revision"] = session.revision
@@ -311,8 +335,9 @@ enum CandidateWriteWorker {
     }
 
     private static func mutate(_ request: Request, session: CandidateWorkerSession, native: NativeWrites,
-                               output: FileHandle, host: GuardedHardwareHost?, ordinary: OrdinaryFinderBoundary?, guardedInput: GuardedPipe?,
-                               guardedOutput: GuardedPipe?, listing: PersonalListingProvider?, result: inout [String: Any]) throws {
+                               transport: FramedWriteTransport, output: FileHandle, host: GuardedHardwareHost?, ordinary: OrdinaryFinderBoundary?, guardedInput: GuardedPipe?,
+                               guardedOutput: GuardedPipe?, listing: PersonalListingProvider?, disposableMTPUpload: Bool,
+                               result: inout [String: Any]) throws {
         func location(_ handle: UInt32?, _ identity: PersonalObjectIdentity?) throws -> WriteLocation {
             if let listing, let handle, handle != session.rootHandle {
                 let folder = try session.object(handle)
@@ -367,13 +392,34 @@ enum CandidateWriteWorker {
                 }
             } else {
                 if let listing {
-                    var input = PersonalUploadInput(size: size, request: {
+                    // The MTP trial checks cancellation on this same pipe between
+                    // packets. A prefetched payload would precede the check reply.
+                    var input = PersonalUploadInput(size: size, prefetch: !disposableMTPUpload, request: {
                         try requestPull($0, output: output, guardedOutput: nil)
                     }, receive: { try receivePull($0, guardedInput: nil) })
                     let handle: UInt32
+                    defer { transport.didSendUploadPayload = nil }
                     do {
-                        handle = try native.upload(name, to: parent, size: size, replacing: expected,
-                                                   cancelled: {}) { try input.next($0) }
+                        if let qualified = session as? PersonalLargeUploadProvider {
+                            handle = try qualified.uploadPersonal(native, name: name, location: parent, size: size,
+                                approved: request.approveLargeUpload == true, checkClient: {
+                                    try emit(["checkUpload": true], output: output, guardedOutput: nil)
+                                    guard try read(1) == Data([1]) else { throw WriteFailure.incomplete }
+                                }, onAllocated: { handle in
+                                    #if MOUNTORA_MTP_UPLOAD_TRIAL
+                                    try emit(["uploadAllocated": handle], output: output, guardedOutput: nil)
+                                    // Report the first completed payload write. A control
+                                    // message from Finder can stop the following input check.
+                                    transport.didSendUploadPayload = { sent in
+                                        transport.didSendUploadPayload = nil
+                                        try emit(["uploadDataSent": sent, "handle": handle], output: output, guardedOutput: nil)
+                                    }
+                                    #endif
+                                }) { try input.next($0) }
+                        } else {
+                            handle = try native.upload(name, to: parent, size: size, replacing: expected,
+                                                       cancelled: {}) { try input.next($0) }
+                        }
                     } catch {
                         // Losing the outstanding reply leaves control framing
                         // uncertain even if the USB failure was recoverable.

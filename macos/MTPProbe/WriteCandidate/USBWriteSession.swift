@@ -34,22 +34,6 @@ struct VerifiedLargeUploadProfile {
     let storageVolume: String
     let maximumBytes: UInt64
 
-    static func qualified(_ signature: Data?, deviceInfo: Data, storage: MTPStorageInfo,
-                          operations: Set<UInt16>) -> Self? {
-        guard let signature, signature.count == 64, operations.contains(0x95C1),
-              storage.storageType == MTPStorageType.fixedRAM.rawValue,
-              let raw = Data(base64Encoded: "Cx5aNBqFtNuweIV12hWGrQfW6F5veQAuXpMij9zLw+8="),
-              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw) else { return nil }
-        let digest = SHA256.hash(data: deviceInfo)
-        var message = Data("Mountora/6/fixed/10737418240/".utf8)
-        message.append(contentsOf: digest)
-        withUnsafeBytes(of: storage.storageID.bigEndian) { message.append(contentsOf: $0) }
-        message.append(contentsOf: SHA256.hash(data: Data(storage.volumeIdentifier.utf8)))
-        guard key.isValidSignature(signature, for: message) else { return nil }
-        return Self(deviceInfoSHA256: digest, storage: storage.storageID,
-                    storageVolume: storage.volumeIdentifier, maximumBytes: 10 << 30)
-    }
-
     func matches(deviceInfo: Data, operations: Set<UInt16>, storage: MTPStorageInfo) -> Bool {
         guard maximumBytes > NativeWrites.maximumSize,
               maximumBytes <= NativeWrites.maximumPayload,
@@ -72,7 +56,7 @@ struct VerifiedLargeUploadProfile {
 
 // The caller owns the selected interface. Guarded mode uses a verified folder,
 // while personal mode selects one internal storage on that same session.
-final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, UploadMetadataVerifier, SafeDeletionVerifier, OrdinaryReadWindowProvider, PersonalListingProvider {
+final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, UploadMetadataVerifier, SafeDeletionVerifier, OrdinaryReadWindowProvider, PersonalListingProvider, PersonalLargeUploadProvider {
     private let transport: MTPTransport
     private(set) var scope: CandidateWriteScope
     private let admit: (UInt16, UInt32, [UInt32]) throws -> Void
@@ -93,9 +77,17 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
     private var storageRoot: Bool { scope.parent == UInt32.max }
     private(set) var personalDeviceName = "Android"
     private(set) var personalWritable = false
+    private var disposableMTPUpload = false
     private var metadataOnly = false
     private var largeUploadProfile: VerifiedLargeUploadProfile?
-    var maximumSentinelUpload: UInt64? { largeUploadProfile?.maximumBytes }
+    private var negotiatedLargeUpload = false
+    private var qualificationKey: String?
+    private var qualifiedBytes: UInt64 = 0
+    var verifiedLargeBytes: UInt64? { negotiatedLargeUpload ? qualifiedBytes : nil }
+    private var qualificationCache: UserDefaults?
+    var maximumSentinelUpload: UInt64? {
+        negotiatedLargeUpload ? NativeWrites.maximumPayload : largeUploadProfile?.maximumBytes
+    }
 
     private func normalizedParent(_ value: UInt32) -> UInt32 {
         storageRoot && value == 0 ? UInt32.max : value
@@ -173,14 +165,15 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
     convenience init(personalTransport transport: MTPTransport, deviceRegistryID: UInt64,
                      sessionToken: String, operationTimeout: @escaping () throws -> TimeInterval = { 5 },
                      readinessWait: (TimeInterval) -> Void = { _ in }, milestone: (String) -> Void = { _ in },
-                     verifiedLargeUpload: VerifiedLargeUploadProfile? = nil, qualification: Data? = nil,
-                     metadataOnly: Bool = false,
+                     verifiedLargeUpload: VerifiedLargeUploadProfile? = nil, localQualification: Bool = false, qualificationCache: UserDefaults? = nil,
+                     metadataOnly: Bool = false, disposableMTPUpload: Bool = false,
                      admit: @escaping (UInt16, UInt32, [UInt32]) throws -> Void) throws {
         self.init(transport: transport,
                   scope: CandidateWriteScope(deviceRegistryID: deviceRegistryID, storage: 0,
                                              parent: UInt32.max, parentOfRoot: 0, folderName: ""),
                   sessionToken: sessionToken, operationTimeout: operationTimeout, admit: admit)
         self.metadataOnly = metadataOnly
+        self.disposableMTPUpload = disposableMTPUpload
         do {
             milestone("opening_session")
             _ = try exchange(0x1002, [1], opens: true)
@@ -212,12 +205,12 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
             }
             guard !ids.isEmpty else { throw PersonalStorageFailure.notReady }
             let storages = try availableStores(ids)
-            guard !storages.isEmpty else { throw PersonalStorageFailure.notReady }
+            guard !storages.isEmpty else { throw PersonalStorageFailure.descriptorsUnavailable }
             let selected = try Self.primaryStore(storages)
             // With an unavailable descriptor we cannot tell whether a locked
             // internal store is missing. A removable label alone is insufficient.
             guard storages.count == ids.count || selected.storageType == MTPStorageType.fixedRAM.rawValue
-            else { throw PersonalStorageFailure.notReady }
+            else { throw PersonalStorageFailure.descriptorsUnavailable }
             milestone("internal_storage_verified")
             personalPrimary = selected
             personalStorages = storages
@@ -228,16 +221,48 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
                label.rangeOfCharacter(from: .controlCharacters) == nil {
                 personalDeviceName = String(label.prefix(48))
             }
+            #if !PERSONAL_READ_ONLY
             personalWritable = !metadataOnly && selected.accessCapability == 0 &&
                 [UInt16(0x100B), 0x100C, 0x100D].allSatisfy(operations.contains)
-            let reviewed = verifiedLargeUpload ?? VerifiedLargeUploadProfile.qualified(
-                qualification, deviceInfo: deviceInfo, storage: selected, operations: operations)
-            if !metadataOnly, let profile = reviewed, profile.matches(deviceInfo: deviceInfo, operations: operations, storage: selected) {
+            #endif
+            if disposableMTPUpload {
+                personalWritable = !metadataOnly && selected.accessCapability == 0 &&
+                    [UInt16(0x100C), 0x100D].allSatisfy(operations.contains) &&
+                    canReadFullObject(8 * 1024 * 1024)
+            }
+            if personalWritable, let profile = verifiedLargeUpload,
+               profile.matches(deviceInfo: deviceInfo, operations: operations, storage: selected) {
                 largeUploadProfile = profile
             }
+            negotiatedLargeUpload = !disposableMTPUpload && localQualification && personalWritable &&
+                [UInt16(0x95C1), 0x9803].allSatisfy(operations.contains)
+            self.qualificationCache = qualificationCache ?? UserDefaults(suiteName: "org.macdroidbridge.large-uploads")
+            if negotiatedLargeUpload, !info.serialNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               selected.storageType == MTPStorageType.fixedRAM.rawValue || !selected.volumeIdentifier.isEmpty {
+                let storageIdentity = [String(selected.storageID), String(selected.storageType),
+                                       String(selected.filesystemType), String(selected.maxCapacity),
+                                       selected.volumeIdentifier, selected.storageDescription]
+                var identity = Data("large-upload-v1".utf8)
+                identity.append(contentsOf: SHA256.hash(data: deviceInfo))
+                identity.append(try JSONEncoder().encode(storageIdentity))
+                let key = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
+                qualificationKey = key
+                if let cached = self.qualificationCache?.string(forKey: key).flatMap(UInt64.init),
+                   cached <= NativeWrites.maximumPayload {
+                    qualifiedBytes = cached
+                }
+            }
         } catch {
-            if canRecover(generation: generation) { try? closeNormally() }
-            else { disconnect() }
+            if canRecover(generation: generation) {
+                do {
+                    try closeNormally()
+                    milestone("failed_start_session_closed")
+                } catch {
+                    milestone("failed_start_close_unconfirmed")
+                }
+            } else {
+                disconnect()
+            }
             throw error
         }
     }
@@ -784,7 +809,7 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
         let allowed = try MTPStorageInfo.parse(storageID: storage, from: exchange(0x1005, [storage], dataLimit: 4096))
         if storageRoot { try verifyPrimary(allowed) }
         guard allowed.accessCapability == 0, !storageRoot || personalWritable else { return false }
-        if let uploadBytes, uploadBytes > NativeWrites.maximumSize {
+        if !negotiatedLargeUpload, let uploadBytes, uploadBytes > NativeWrites.maximumSize {
             guard let largeUploadProfile else { throw WriteFailure.unsupported }
             try largeUploadProfile.requireCapacity(uploadBytes, storage: allowed)
         } else if storageRoot, let uploadBytes,
@@ -975,6 +1000,90 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
         }
     }
 
+    func uploadPersonal(_ native: NativeWrites, name: String, location: WriteLocation,
+                        size: UInt64, approved: Bool, checkClient: () throws -> Void,
+                        onAllocated: (UInt32) throws -> Void, read: (Int) throws -> Data) throws -> UInt32 {
+        let extended = size > NativeWrites.maximumSize
+        if disposableMTPUpload {
+            guard !approved, (1...(8 * 1024 * 1024)).contains(size),
+                  name.range(of: #"\AMountora-Upload-[0-9a-f]{16,32}\.bin\z"#, options: .regularExpression) != nil,
+                  location.parent != rootHandle, location.storage == storageID else { throw WriteFailure.invalidInput }
+            let folder = try object(location.parent)
+            guard folder.location == WriteLocation(storage: storageID, parent: rootHandle),
+                  folder.name == "Download", folder.format == 0x3001 else { throw WriteFailure.conflict }
+        }
+        guard disposableMTPUpload || approved || (negotiatedLargeUpload && extended) else {
+            return try native.upload(name, to: location, size: size, cancelled: {}, read: read)
+        }
+        guard canReadFullObject(size), !extended || negotiatedLargeUpload else {
+            throw WriteFailure.unsupported
+        }
+        guard !extended || size <= qualifiedBytes || approved else { throw WriteFailure.largeUploadApproval }
+        guard disposableMTPUpload || name.range(of: #"\AMountora-[0-9a-f]{32}(?:\.[A-Za-z0-9]{1,16})?\z"#,
+                         options: .regularExpression) != nil else { throw WriteFailure.invalidInput }
+        try checkClient()
+        var sourceHash = SHA256()
+        let handle: UInt32
+        var allocated = false
+        do {
+            handle = try native.upload(name, to: location, size: size, retainUncertainObject: disposableMTPUpload,
+                                       onAllocated: { handle in
+                                           allocated = true
+                                           if disposableMTPUpload { try onAllocated(handle) }
+                                       },
+                                       cancelled: { if disposableMTPUpload { try checkClient() } }) { count in
+                let block = try read(count)
+                sourceHash.update(data: block)
+                return block
+            }
+        } catch {
+            if extended && (allocated || (error as? WriteFailure) == .rejected(0xA809)) {
+                invalidateLargeUpload()
+            }
+            throw error
+        }
+        guard let staged = try? object(handle), staged.location == location,
+              staged.name.utf8.elementsEqual(name.utf8) else {
+            if extended { invalidateLargeUpload() }
+            throw WriteFailure.recoveryRequired(handle)
+        }
+        do {
+            let identity = PersonalObjectIdentity(parent: location.parent, storage: location.storage,
+                                                  name: name, format: staged.format, size: size)
+            var actual = SHA256()
+            var offset: UInt64 = 0
+            let window = OrdinaryReadWindow.size * personalReadBatchWindows
+            while offset < size {
+                if offset % (16 << 20) == 0 { try checkClient() }
+                let count = Int(min(UInt64(window), size - offset))
+                try autoreleasepool {
+                    let data = try ordinaryReadWindow(handle, offset: offset, count: count, identity: identity)
+                    guard data.count == count else { throw WriteFailure.incomplete }
+                    actual.update(data: data)
+                }
+                offset += UInt64(count)
+            }
+            guard actual.finalize() == sourceHash.finalize() else { throw WriteFailure.incomplete }
+            try checkClient()
+            try verifyCompletedUpload(staged, size: size, generation: generation)
+        } catch {
+            if extended { invalidateLargeUpload() }
+            // A completed object with unverified contents may have changed
+            // on the phone. Keep it for inspection and fence the connection.
+            throw WriteFailure.recoveryRequired(handle)
+        }
+        if extended, size > qualifiedBytes {
+            qualifiedBytes = size
+            if let qualificationKey { qualificationCache?.set(String(size), forKey: qualificationKey) }
+        }
+        return handle
+    }
+
+    private func invalidateLargeUpload() {
+        qualifiedBytes = 0
+        if let qualificationKey { qualificationCache?.removeObject(forKey: qualificationKey) }
+    }
+
     func takeVerifiedPersonalUpload(_ handle: UInt32) throws -> [String: Any] {
         defer { verifiedUpload = nil }
         guard let verifiedUpload, verifiedUpload.handle == handle else { throw WriteFailure.recoveryRequired(handle) }
@@ -986,6 +1095,7 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
                                      "sessionToken": sessionToken, "operations": operations.sorted()]
         if storageRoot, let maximumSentinelUpload {
             result["verifiedLargeUploadLimit"] = maximumSentinelUpload
+            if negotiatedLargeUpload { result["largeUploadQualifiedBytes"] = qualifiedBytes }
         }
         return result
     }
@@ -1141,7 +1251,7 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
     }
 }
 
-enum PersonalStorageFailure: Error { case notReady, ambiguous, interrupted }
+enum PersonalStorageFailure: Error { case notReady, descriptorsUnavailable, ambiguous, interrupted }
 
 enum SacrificialDiscoveryFailure: String, Error {
     case rootInventoryInvalid = "root_inventory_invalid"

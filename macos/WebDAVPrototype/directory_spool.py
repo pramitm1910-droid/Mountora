@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 from threading import RLock
 from tempfile import mkdtemp
+from urllib.parse import quote
 from weakref import finalize
 from xml.etree import ElementTree as ET
 
@@ -18,8 +19,10 @@ class DirectoryRows:
     apple_binding = b' xmlns:ns1="http://www.apple.com/webdav_fs/props/"'
     header = b'<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:"' + apple_binding + b'>'
 
-    def __init__(self, handler, mode, requested):
+    def __init__(self, handler, mode, requested, parent):
         self.handler, self.mode, self.requested = handler, mode, requested
+        self.parent = parent
+        self.parent_href = href(parent, True).encode('ascii')
         self.shapes = {}
 
     @classmethod
@@ -39,14 +42,15 @@ class DirectoryRows:
     def encode(self, path, item, label):
         return self._serialize(self.handler._property_row(path, item, label, self.mode, self.requested))
 
-    def child(self, path, item, label):
+    def child(self, item, label):
         # Only direct device children below a volume. Quota, mount aliases
         # and locks can vary by path and need the full property builder.
-        if len(path) < 2 or self.handler.mount_name is not None or self.handler._published_leases:
-            return self.encode(path, item, label)
+        if (not self.parent or self.handler.mount_name is not None
+                or getattr(self.handler, '_published_leases', ())):
+            return self.encode(self.parent + (label,), item, label)
         shape = (item.directory, item.size is not None, item.modified is not None)
         if shape not in self.shapes:
-            row = self.handler._property_row(path, item, label, self.mode, self.requested)
+            row = self.handler._property_row(self.parent + (label,), item, label, self.mode, self.requested)
             fields = []
             for element in row.iter():
                 if element.text is not None and element.tag in (
@@ -63,7 +67,9 @@ class DirectoryRows:
         output = [prefix]
         for tag, suffix in fields:
             if tag == DAV+'href':
-                value = href(path, item.directory).encode('ascii')
+                value = self.parent_href + quote(label, safe='').encode('ascii')
+                if item.directory:
+                    value += b'/'
             elif tag == DAV+'displayname':
                 value = label.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').encode('utf-8')
             elif tag == DAV+'getcontentlength':

@@ -31,6 +31,7 @@ extension WriteSession {
 
 final class FramedWriteTransport: WriteTransport, AtomicReplacement, LargeUploadTransport, UploadMetadataVerifier, SafeDeletionVerifier {
     private let session: WriteSession
+    var didSendUploadPayload: ((UInt64) throws -> Void)?
     // Only the two fixed upload opcodes and their numeric replies are retained.
     private(set) var uploadResponses: [UInt16: UInt16] = [:]
     func resetUploadResponses() { uploadResponses.removeAll(keepingCapacity: true) }
@@ -121,10 +122,15 @@ final class FramedWriteTransport: WriteTransport, AtomicReplacement, LargeUpload
     private func send(size: UInt64, generation: UUID, allowSentinel: Bool,
                       next: (Int) throws -> Data) throws -> WriteReply {
         try transaction(.sendObject, [], generation: generation) { transaction in
+            var wireBytes: UInt64 = 0
             try UploadDataPhase.send(size: size, transaction: transaction,
                                      endpointPacketSize: session.endpointPacketSize,
                                      transferSize: NativeWrites.chunk, allowSentinel: allowSentinel, next: next) { packet in
                 try session.write(packet, generation: generation)
+                if let didSendUploadPayload {
+                    wireBytes += UInt64(packet.count)
+                    if wireBytes > 12 { try didSendUploadPayload(wireBytes - 12) }
+                }
             }
         }
     }

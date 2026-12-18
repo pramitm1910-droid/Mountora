@@ -14,6 +14,9 @@ from webdav import (CHUNK, Cancel, Failure, Response, propfind_failure_category,
                     read_chunk_size, read_request_body, read_request_head, send)
 
 
+UPLOAD_LENGTH = re.compile(r'[0-9]{1,20}')
+
+
 def upload_chunks(stream, size):
     while size:
         try:
@@ -68,7 +71,7 @@ class StreamingWriteHandler(SyntheticWriteHandler):
                 raise Failure(400, 'ambiguous transfer framing')
             body = (chunked_upload(stream), None)
         else:
-            if length is None or not re.fullmatch(r'[0-9]{1,10}', length):
+            if length is None or not UPLOAD_LENGTH.fullmatch(length):
                 raise Failure(400, 'invalid upload content length')
             size = int(length)
             body = (upload_chunks(stream, size), size)
@@ -160,23 +163,31 @@ class _Connection(StreamRequestHandler):
         handler = self.server.dav_handler
         record_http = getattr(self.server, 'record_http', None)
         record_failure = getattr(self.server, 'record_propfind_failure', None)
+        record_rejection = getattr(self.server, 'record_upload_rejection', None)
         event = {}
         try:
             cancel = (_MetadataClientCancel(self.connection)
                       if getattr(self.server, "watch_metadata_disconnect", False) else None)
             response = handler.dispatch(self.rfile, cancel=cancel,
                                         allow_upload_streaming=self.request_reader.allow_upload_streaming,
-                                        on_request_line=event.update if record_http is not None else None)
+                                        on_request_line=event.update if record_http is not None or record_rejection is not None else None)
         except Failure as error:
+            if record_rejection is not None:
+                record_rejection(event, error)
             response = Response(error.status, error.headers, error.body,
                                 error_category=propfind_failure_category(error))
         except OSError:
             return
         if response is not None:
+            if record_rejection is not None and response.status == 401:
+                record_rejection(event, Failure(401))
             try:
                 try:
-                    delivery = send(handler, response, self, close=True)
+                    delivery = send(handler, response, self, cancel=cancel if getattr(
+                        self.server, "cancel_content_disconnect", False) else None, close=True)
                 except Failure as error:
+                    if record_rejection is not None:
+                        record_rejection(event, error)
                     # A content lease may reject a request before any reply bytes.
                     send(handler, Response(error.status, error.headers, error.body), self, close=True)
                     if record_http is not None:

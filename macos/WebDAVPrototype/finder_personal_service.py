@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from email.utils import format_datetime
+import hmac
 import ipaddress
 import json
 import os
@@ -22,6 +23,7 @@ from tempfile import TemporaryFile, gettempdir
 from threading import Event, Lock, RLock, Thread
 from time import monotonic
 import unicodedata
+from urllib.parse import quote
 from xml.etree import ElementTree as ET
 
 from beta_session_state import StopReason
@@ -34,6 +36,7 @@ from webdav import CHUNK, ALLOW, DAV, MUTATING, Failure, Identity, Listing, Node
 
 sidecar_request = ContextVar("sidecar_request", default=False)
 put_path = ContextVar("put_path", default=())
+large_upload_approved = ContextVar("large_upload_approved", default=False)
 upload_stat = ContextVar("upload_stat", default=None)
 directory_cancel = ContextVar("directory_cancel", default=None)
 
@@ -73,6 +76,7 @@ class PersonalUSBDevice(GuardedUSBDevice):
     """Fetch one complete directory at a time, with a bounded metadata cache."""
     directory_limit = 10_000
     cache_row_limit = 20_000
+    trace_trial_upload = staticmethod(lambda _stage, _status: None)
 
     def __init__(self, process, *, token, output):
         self._pages = OrderedDict()
@@ -96,9 +100,11 @@ class PersonalUSBDevice(GuardedUSBDevice):
         self._storage_dirty = False
         self._listing_waiters = 0
         self._active_read = None
+        self.hybrid = None
         self._upload_pages = None
         self._upload_path = ()
         self.writable = False
+        self._qualified_bytes = None
         super().__init__(process, session_token=token, control_output=output)
         # Only the token-bound personal worker can raise either admission limit.
         self.finder_upload_limit = self._upload_limit = self._verified_upload_limit
@@ -136,6 +142,11 @@ class PersonalUSBDevice(GuardedUSBDevice):
                 self._verified_upload_limit = limit
                 self._anchors = {0: Node(self._id(0), 'Android', True), root: Node(self._id(root), 'Phone', True)}
                 self._nodes = dict(self._anchors)
+            if 'largeUploadQualifiedBytes' in reply:
+                qualified = reply['largeUploadQualifiedBytes']
+                if type(qualified) is not int or not 0 <= qualified <= MAX_PAYLOAD:
+                    raise ValueError('invalid large-upload qualification')
+                self._qualified_bytes = qualified
             if 'volumes' in reply:
                 values = reply['volumes']
                 if type(values) is not list or len(values) > 16 or any(
@@ -261,6 +272,11 @@ class PersonalUSBDevice(GuardedUSBDevice):
     def current(self, node):
         with self._cache_lock:
             return not self._quarantined and self._lookup_node(node.identity.handle) == node
+
+    def current_identity(self, identity):
+        with self._cache_lock:
+            node = self._lookup_node(identity.handle)
+            return not self._quarantined and node is not None and node.identity == identity
 
     def _lookup_node(self, handle):
         node = self._nodes.get(handle)
@@ -486,6 +502,8 @@ class PersonalUSBDevice(GuardedUSBDevice):
             self._volumes = ()
             self._dav_pending.clear()
             self._changed()
+        if getattr(self, 'hybrid', None) is not None:
+            self.hybrid.stop()
         with self._refresh_lock:
             self._refresh.clear()
 
@@ -550,6 +568,7 @@ class PersonalUSBDevice(GuardedUSBDevice):
                     if key in fields and fields[key] != self._root_handle:
                         fields[key + 'Identity'] = self._object_identity(fields[key])
             if method == 'put':
+                fields['approveLargeUpload'] = large_upload_approved.get()
                 now = monotonic()
                 self._upload_path = put_path.get()
                 self._upload_pages = {key: page for key, page in self._pages.items() if page.expires > now}
@@ -562,6 +581,8 @@ class PersonalUSBDevice(GuardedUSBDevice):
                 finally:
                     self._expected_list_parent = None
             else:
+                if method == 'put':
+                    self.trace_trial_upload('worker_dispatch', 0)
                 reply = super()._rpc(method, **fields)
             if method == 'list' and (reply.get('directory') != fields['parent']
                                      or type(reply.get('objects')) is not list):
@@ -637,6 +658,12 @@ class PersonalUSBDevice(GuardedUSBDevice):
                 raise Failure(409, 'stale shared read')
             if self._epoch != epoch:
                 return None
+        if count == len(block):
+            return block
+        # Share large overlaps without copying. Copy small ranges so a slow
+        # reader cannot pin a much larger native window for a tiny preview.
+        if count * 2 >= len(block):
+            return memoryview(block)[offset-start:offset-start+count]
         return block[offset-start:offset-start+count]
 
     def _read_locked(self, node, offset, count, cancel):
@@ -690,7 +717,12 @@ class PersonalUSBDevice(GuardedUSBDevice):
         return self._volumes if monotonic() - self._volume_sample <= 45 else ()
 
     def poll_storage(self, stop):
-        while not stop.wait(2):
+        while True:
+            # Downloads cannot mark capacity dirty through a local write.
+            # Sleep until the next sample is due, but stay interruptible on eject.
+            delay = 2 if self.writable else max(2, 30 - (monotonic() - self._volume_sample))
+            if stop.wait(delay):
+                return
             age = monotonic() - self._volume_sample
             if (self._listing_waiters or age < (5 if self._storage_dirty else 30)
                     or self.session_state.snapshot()['state'] != 'ready'):
@@ -712,8 +744,52 @@ class PersonalUSBDevice(GuardedUSBDevice):
             if parts not in self._refresh:
                 self._refresh.append(parts)
 
+    def invalidate_external_delete(self, nodes):
+        # ADB modified storage outside the read-only MTP worker. Expire the
+        # containing page rather than patching a potentially concurrent list.
+        parent = nodes[-2].identity.handle if len(nodes) > 1 else self._root_handle
+        self.invalidate_external_directory(parent)
+
+    def invalidate_external_directory(self, handle):
+        with self._cache_lock:
+            self._invalidate_tree(handle)
+            self._changed()
+
+    def hybrid_key(self, node, *, directory=False):
+        # The primary MTP tree is authoritative. Never translate a displayed
+        # alias, a virtual object or an evicted ancestor into an Android path.
+        with self._cache_lock:
+            if self.writable or not self.current(node) or node.identity != self._id(node.identity.handle):
+                return None
+            if directory:
+                # Native directories have an association format and no content key.
+                if not node.directory or node.format != 0x3001 or node.content_key is not None:
+                    return None
+            elif node.directory or node.content_key != 'personal-usb':
+                return None
+            primary = [row for row in self.volumes() if row['primary']]
+            if len(primary) != 1 or not primary[0]['total']:
+                return None
+            parts, seen = [], set()
+            while node.identity.handle != self._root_handle:
+                handle = node.identity.handle
+                if handle in seen or node.name in ('', '.', '..') or '/' in node.name or not node.name.isprintable():
+                    return None
+                seen.add(handle)
+                parts.append(node)
+                try:
+                    parent = self._object_identity(handle)['parent']
+                except Failure:
+                    return None
+                node = self._lookup_node(parent)
+                if node is None or not node.directory:
+                    return None
+            return (primary[0]['total'], tuple(reversed(parts))) if parts else None
+
     def session_report(self):
         status = self.snapshot_status()
+        if getattr(self, 'hybrid', None) is not None:
+            status['readBackend'] = self.hybrid.backend
         status['volumes'] = self.volumes()
         if status['state'] == 'ready':
             with self._refresh_lock:
@@ -733,6 +809,13 @@ class PersonalUSBDevice(GuardedUSBDevice):
 
 
 class PersonalFinderFiles(OrdinaryFinderFiles):
+    def stream_with_request_id(self, node, offset, count, cancel, request_id):
+        mtp = super().stream_with_request_id(node, offset, count, cancel, request_id)
+        router = getattr(self.device, 'hybrid', None)
+        if router is None or offset or count != node.size or not count:
+            return mtp
+        return router.stream(node, cancel, mtp)
+
     def has_local_files(self, parent=None):
         return any((parent is None or item.parent == parent) and self._active(item)
                    for item in tuple(self._files.values()))
@@ -755,6 +838,47 @@ class PersonalFinderFiles(OrdinaryFinderFiles):
         return matches[0] if matches else item.node if item and self._active(item) else None
 
 
+def spooled_propfind_response(handler, parts, node, page, depth, mode, requested,
+                              validate, extras, cancel):
+    try:
+        output = TemporaryFile()
+    except OSError as error:
+        raise Failure(507, 'directory response scratch unavailable') from error
+    try:
+        limit = shutil.disk_usage(gettempdir()).free - DISK_RESERVE
+        count = 1
+        rows = DirectoryRows(handler, mode, requested, parts)
+        output.write(rows.header)
+        output.write(rows.encode(parts, node, parts[-1]))
+        if depth == '1':
+            for display, item in page.spool.listing():
+                output.write(rows.child(item, display))
+                count += 1
+                if count % 256 == 0:
+                    if cancel is not None:
+                        cancel.check()
+                    validate()
+                    if output.tell() > limit:
+                        raise Failure(507, 'directory response scratch space unavailable')
+            for item in extras():
+                if not page.spool.matches(name_key(item.name), displayed=False):
+                    output.write(rows.encode((*parts, item.name), item, item.name))
+                    count += 1
+        output.write(b'</D:multistatus>')
+        if output.tell() > limit:
+            raise Failure(507, 'directory response scratch space unavailable')
+        output.flush()
+        validate()
+        return Response(207, {'Content-Type': 'application/xml; charset=utf-8'}, validate=validate,
+                        resource_kind='directory', entry_count=count, body_file=output, body_length=output.tell())
+    except OSError as error:
+        output.close()
+        raise Failure(507, 'directory response scratch unavailable') from error
+    except BaseException:
+        output.close()
+        raise
+
+
 class PersonalUSBHandler(FinderOrdinaryUSBHandler):
     device_type = PersonalUSBDevice
     files_type = PersonalFinderFiles
@@ -764,11 +888,13 @@ class PersonalUSBHandler(FinderOrdinaryUSBHandler):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._unique_upload_key = secrets.token_bytes(32)
         self._presentation_lock = Lock()
         self._presentation_revision = 0
         self._presentation_writers = 0
         self._reader_lock = Lock()
         self._readers = 0
+        self.delete_trial = None
 
     @contextmanager
     def object_lease(self, node, cancel):
@@ -836,46 +962,14 @@ class PersonalUSBHandler(FinderOrdinaryUSBHandler):
                         or self._presentation_revision != presentation):
                     raise Failure(409, 'Finder directory changed')
 
+        def extras():
+            for item in tuple(self.metadata._files.values()):
+                if item.parent == node and self.metadata._active(item):
+                    yield item.node
+
         def render():
-            try:
-                output = TemporaryFile()
-            except OSError as error:
-                raise Failure(507, 'directory response scratch unavailable') from error
-            try:
-                limit = shutil.disk_usage(gettempdir()).free - DISK_RESERVE
-                count = 1
-                rows = DirectoryRows(self, mode, requested)
-                output.write(rows.header)
-                output.write(rows.encode(parts, node, parts[-1]))
-                if depth == '1':
-                    for display, item in page.spool.listing():
-                        output.write(rows.child(parts + (display,), item, display))
-                        count += 1
-                        if count % 256 == 0:
-                            if render_cancel is not None:
-                                render_cancel.check()
-                            validate()
-                            if output.tell() > limit:
-                                raise Failure(507, 'directory response scratch space unavailable')
-                    for item in tuple(self.metadata._files.values()):
-                        if (item.parent == node and self.metadata._active(item)
-                                and not page.spool.matches(name_key(item.node.name), displayed=False)):
-                            name = item.node.name
-                            output.write(rows.encode(parts + (name,), item.node, name))
-                            count += 1
-                output.write(b'</D:multistatus>')
-                if output.tell() > limit:
-                    raise Failure(507, 'directory response scratch space unavailable')
-                output.flush()
-                validate()
-                return Response(207, {'Content-Type': 'application/xml; charset=utf-8'}, validate=validate,
-                                resource_kind='directory', entry_count=count, body_file=output, body_length=output.tell())
-            except OSError as error:
-                output.close()
-                raise Failure(507, 'directory response scratch unavailable') from error
-            except BaseException:
-                output.close()
-                raise
+            return spooled_propfind_response(self, parts, node, page, depth, mode, requested,
+                                             validate, extras, render_cancel)
 
         # A one-row stat must not evict the full Depth 1 response.
         if depth != '1' or self._presentation_stamp() is None:
@@ -909,6 +1003,13 @@ class PersonalUSBHandler(FinderOrdinaryUSBHandler):
         return replace(response, headers=response.headers.copy(), validate=validate)
 
     def dispatch_request(self, stream, request, cancel):
+        if request.method == 'DELETE' and self.delete_trial is not None:
+            if not self._native_mutation.acquire(blocking=False):
+                raise Failure(409, 'another Finder transfer or deletion is active')
+            try:
+                return self.delete_trial.delete_request(request, cancel)
+            finally:
+                self._native_mutation.release()
         if request.method in MUTATING and (self.metadata_only or not self.metadata.writable):
             # The dispatcher has checked auth. Avoid reading or framing the
             # body before rejecting a write to read-only storage.
@@ -925,7 +1026,10 @@ class PersonalUSBHandler(FinderOrdinaryUSBHandler):
                 raise Failure(403, 'read-only Android storage')
             response = super()._handle(request)
             if request.method == 'OPTIONS' and response.status == 200:
-                response.headers.update({'Allow': metadata_methods if self.metadata_only else ALLOW, 'DAV': '1'})
+                methods = metadata_methods if self.metadata_only else ALLOW
+                response.headers.update({'Allow': methods, 'DAV': '1'})
+                if self.delete_trial is not None:
+                    response.headers.update({'Allow': ALLOW + ', DELETE', 'DAV': '1, 2'})
             return response
         if request.method in ('GET', 'HEAD', 'PROPFIND'):
             parts = self._parts(request.resource_path or request.target)
@@ -990,6 +1094,14 @@ class PersonalUSBHandler(FinderOrdinaryUSBHandler):
         return response
 
     def session_report(self):
+        if self.delete_trial is not None:
+            # Confirmation polling must never block behind a directory
+            # refresh. Finder refreshes its view on successful DELETE.
+            device = self.metadata.device
+            backend = getattr(getattr(device, 'hybrid', None), 'backend', 'mtp')
+            status = dict(device.snapshot_status(), volumes=device.volumes(), readBackend=backend)
+            status.update(self.delete_trial.status_fields())
+            return status
         status = self.metadata.device.session_report()
         # A zero-length Finder open does not imply the phone has a file.
         # Never stage a name, a lock token or a path in menu diagnostics.
@@ -1001,11 +1113,39 @@ class PersonalUSBHandler(FinderOrdinaryUSBHandler):
 
     def _put(self, request, parent, name, no_replace, cancel):
         body = self._body.get(None)
+        ticket = request.headers.get('x-mountora-unique-upload')
+        unique = ticket is not None
+        if unique:
+            if not re.fullmatch(r'[0-9a-f]{32}', ticket) or not body or not body[1] or no_replace != '*' or not re.fullmatch(
+                    r'Mountora-upload(?:\.[A-Za-z0-9]{1,16})?', name):
+                raise Failure(400, 'invalid safe upload request')
+            suffix = name[len('Mountora-upload'):]
+            # A retried request addresses the same private name. If the first
+            # request committed, If-None-Match prevents a second copy.
+            identifier = hmac.digest(self._unique_upload_key, ticket.encode('ascii'), 'sha256')[:16].hex()
+            name = 'Mountora-' + identifier + suffix
+            parts = self._parts(request.resource_path or request.target)
+            destination = '/' + '/'.join(quote(part, safe='') for part in (*parts[:-1], name))
+            request = replace(request, resource_path=destination)
+        elif body and body[1] is not None and body[1] > MAX_UPLOAD and not FinderLocalFiles.sidecar(name):
+            reason = 'Use Upload a Verified Copy in the Mountora menu.'
+            raise Failure(428, reason, {'Content-Type': 'text/plain; charset=utf-8'}, reason.encode())
+        approval = large_upload_approved.set(unique)
+        try:
+            response = self._stage_put(request, parent, name, no_replace, cancel, body)
+            if unique and response.status == 201:
+                response.headers['Location'] = destination
+            return response
+        finally:
+            large_upload_approved.reset(approval)
+
+    def _stage_put(self, request, parent, name, no_replace, cancel, body):
         if (not body or not body[1] or FinderLocalFiles.sidecar(name)
                 or 'transfer-encoding' not in request.headers):
             return self._commit_put(request, parent, name, no_replace, cancel)
         # Finder can terminate a sparse copy with a legal zero chunk long
         # before its declared length. Verify framing before SendObjectInfo.
+        self._require_new_native_destination(parent, name, no_replace)
         fragments, size = body
         if len(name.encode('utf-16-le')) > 508:
             raise Failure(400, 'filename exceeds MTP string encoding')
@@ -1101,6 +1241,13 @@ def diagnose(stage, outcome, **counts):
         pass
 
 
+def diagnose_upload_publication(event):
+    # The diagnostic envelope already owns the "stage" key.
+    diagnose('upload_publication', event['category'], command=event['command'],
+             phase=event['state'], exit_status=event['exit_status'], stderr=event['stderr'],
+             staged_file=event['stage'], destination=event['destination'])
+
+
 class MetadataHTTPCounts:
     methods = frozenset({'OPTIONS', 'GET', 'HEAD', 'PROPFIND', 'PUT', 'MKCOL',
                          'MOVE', 'COPY', 'DELETE', 'LOCK', 'UNLOCK', 'PROPPATCH'})
@@ -1155,6 +1302,9 @@ class TransferDiagnostics:
         if method in MetadataHTTPCounts.methods and status in (400, 403, 409, 411, 412, 413, 423, 501, 502, 503, 507):
             self._sample('webdav', method, status)
 
+    def mtp_upload(self, stage, status):
+        self._sample('mtp_upload', stage, status)
+
     def response(self, response, delivery):
         if response.node and not response.head and response.node.content_key != 'local' and not delivery.complete:
             self._sample('download', 'GET', delivery.status, expected=response.count, sent=delivery.sent)
@@ -1175,20 +1325,163 @@ def finder_location_host(device_name):
     return host
 
 
-def serve(worker, expected_interface=None, lease=None):
+def serve_adb(adb, key, lease, *, delete_trial=False, upload_trial=False):
+    import stat
+
+    root = subprocess.check_output(['/usr/bin/getconf', 'DARWIN_USER_TEMP_DIR'],
+                                   text=True, timeout=2).strip()
+    named = os.stat(Path(root) / 'macdroid-finder-beta-session.lock', follow_symlinks=False)
+    descriptor = os.fstat(lease)
+    if (not stat.S_ISREG(named.st_mode) or named.st_uid != os.getuid() or named.st_nlink != 1
+            or stat.S_IMODE(named.st_mode) != 0o600
+            or (named.st_dev, named.st_ino) != (descriptor.st_dev, descriptor.st_ino)):
+        raise Failure(503, 'invalid Finder lease')
+
+    from adb_download import DeviceError
+    from adb_finder import ADBFinderDevice, ADBFinderServer
+    from hybrid_read import REQUIREMENT
+
+    try:
+        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', '-R=' + REQUIREMENT, adb],
+                       check=True, timeout=2, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit(14) from None
+    credential = sys.stdin.buffer.readline(50)
+    if not re.fullmatch(rb'[0-9a-f]{48}\n', credential):
+        raise Failure(503, 'invalid private startup credential')
+    try:
+        device = ADBFinderDevice(adb, key)
+    except DeviceError as error:
+        raise SystemExit(error.result) from None
+    auth = 'Basic ' + base64.b64encode(b'finder:' + credential[:-1]).decode('ascii')
+    host = finder_location_host('Android ADB')
+    server_type = ADBFinderServer
+    if delete_trial:
+        from adb_delete_trial import DeleteTrialServer
+        server_type = DeleteTrialServer
+    if upload_trial:
+        from adb_upload_trial import UploadTrialServer
+        server_type = UploadTrialServer
+    with server_type(device, authorization=auth, authority_host=host) as server:
+        if upload_trial:
+            server.dav_handler.report_publication = diagnose_upload_publication
+        server.record_delivery = device.session_state.record_delivery
+        server.record_response = TransferDiagnostics().response
+        thread = Thread(target=server.serve_forever, kwargs={'poll_interval': .05})
+        thread.start()
+        try:
+            print(json.dumps(dict(port=server.server_address[1], host=host)), flush=True)
+            while command := sys.stdin.buffer.readline(96 if delete_trial else 32):
+                if command == b'STATUS\n':
+                    status = dict(device.session_state.snapshot(), deviceName='Android ADB',
+                                  writable=False, readBackend='adb')
+                    if delete_trial or upload_trial:
+                        status.update(server.dav_handler.status_fields())
+                    print(json.dumps(status), flush=True)
+                elif upload_trial and command == b'INSPECT\n':
+                    print(json.dumps(server.dav_handler.inspect_upload()), flush=True)
+                elif command == b'SUSPEND\n':
+                    device.session_state.stop(StopReason.SLEEP)
+                elif command == b'STOP\n':
+                    break
+                elif delete_trial and command.endswith(b'\n'):
+                    print(json.dumps(server.dav_handler.control(command), ensure_ascii=False), flush=True)
+                else:
+                    raise ValueError('invalid private control command')
+        finally:
+            device.session_state.stop(StopReason.CLOSED)
+            server.shutdown()
+            thread.join(timeout=5)
+
+
+def matched_usb_adb(device, adb, composite):
+    from adb_download import DeviceError
+    from adb_finder import ADBFinderDevice
+    from hybrid_read import REQUIREMENT
+
+    try:
+        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', '-R=' + REQUIREMENT, adb],
+                       check=True, timeout=2, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit(14) from None
+    try:
+        return ADBFinderDevice(adb, None, composite=composite, session_state=device.session_state)
+    except DeviceError as error:
+        raise SystemExit(error.result) from None
+    except (ValueError, OSError):
+        raise SystemExit(15) from None
+
+
+def enable_mtp_delete(handler, adb, composite):
+    from adb_delete_trial import MTPBackedDeleteTrialHandler
+
+    target = matched_usb_adb(handler.metadata.device, adb, composite)
+    handler.delete_trial = MTPBackedDeleteTrialHandler(target, handler)
+
+
+def serve(worker, expected_interface=None, lease=None, *, mtp_upload=False):
+    credential = sys.stdin.buffer.readline(50)
+    if not re.fullmatch(rb'[0-9a-f]{48}\n', credential):
+        raise Failure(503, 'invalid private startup credential')
+    password = credential[:-1].decode('ascii')
     diagnose('service', 'starting')
     with personal_device(worker, expected_interface, lease) as device:
+        if mtp_upload and not device.writable or (os.environ.get('MOUNTORA_DOWNLOADS_ONLY') == '1'
+                                                 and device.writable != mtp_upload):
+            raise Failure(503, 'USB worker capabilities do not match this session')
+        delete_adb = os.environ.pop('MOUNTORA_MTP_DELETE_ADB', None)
+        hybrid_adb = os.environ.pop('MOUNTORA_HYBRID_ADB', None)
+        hybrid_upload = os.environ.pop('MOUNTORA_HYBRID_UPLOAD_TRIAL', None)
+        composite = os.environ.pop('MOUNTORA_COMPOSITE_ID', None)
+        adb_capable = (composite and expected_interface and not device.writable
+                       and os.environ.get('MOUNTORA_DOWNLOADS_ONLY') == '1')
+        server_type = PersonalUSBServer
+        if mtp_upload:
+            if delete_adb is not None or hybrid_adb is not None or composite is not None:
+                raise Failure(503, 'the native MTP upload trial is Standard-only')
+            from mtp_upload_trial import MTPUploadTrialServer
+            server_type = MTPUploadTrialServer
+        server_options = {}
+        if hybrid_upload is not None:
+            if hybrid_upload != '1' or not hybrid_adb or not adb_capable or mtp_upload or delete_adb is not None or lease is None:
+                raise Failure(503, 'Hybrid upload requires a matched authorized ADB and MTP session')
+            from hybrid_upload_trial import HybridUploadTrialServer
+            server_type = HybridUploadTrialServer
+            server_options['adb_device'] = matched_usb_adb(device, hybrid_adb, composite)
+        if hybrid_adb and adb_capable:
+            from hybrid_read import HybridReader
+            device.hybrid = HybridReader(device, hybrid_adb, composite)
         diagnose('service', 'agent_ready')
-        password = secrets.token_hex(24)
         auth = base64.b64encode(f'finder:{password}'.encode()).decode()
         host = finder_location_host(device_display_name(device.device_name))
-        with PersonalUSBServer(device, authorization='Basic ' + auth, authority_host=host) as server:
+        with server_type(device, authorization='Basic ' + auth, authority_host=host, **server_options) as server:
             server.record_delivery = device.session_state.record_delivery
             events = TransferDiagnostics()
             server.record_http = events.http
             server.record_response = events.response
+            if mtp_upload:
+                device.trace_trial_upload = events.mtp_upload
+            if hybrid_upload:
+                from hybrid_upload_trial import rejection_code
+                server.dav_handler.report_publication = diagnose_upload_publication
+                rejections = TransferDiagnostics()
+
+                def record_upload_rejection(event, error):
+                    method = event.get('method')
+                    if method in ('PUT', 'LOCK', 'UNLOCK', 'PROPFIND') or event.get('scope') == 'fixture':
+                        rejections._sample('hybrid_upload_reject', rejection_code(error), error.status,
+                                           dav_method=method if method in MetadataHTTPCounts.methods else 'other',
+                                           frame=event.get('upload_frame', 'none'),
+                                           scope=event.get('scope', 'other'))
+
+                server.record_upload_rejection = record_upload_rejection
             http = None
             server.dav_handler.metadata_only = os.environ.get('MACDROIDBRIDGE_METADATA_EVIDENCE') == '1'
+            if delete_adb is not None:
+                if (not delete_adb or not adb_capable or lease is None or server.dav_handler.metadata_only
+                        or (hybrid_adb is not None and hybrid_adb != delete_adb)):
+                    raise Failure(503, 'ADB-assisted deletion requires a matched downloads-only session')
+                enable_mtp_delete(server.dav_handler, delete_adb, composite)
             if server.dav_handler.metadata_only:
                 http = MetadataHTTPCounts()
                 server.record_http = http.record
@@ -1199,19 +1492,26 @@ def serve(worker, expected_interface=None, lease=None):
             storage_poll = Thread(target=device.poll_storage, args=(stop_storage,), daemon=True)
             storage_poll.start()
             try:
-                print(json.dumps(dict(port=server.server_address[1], password=password, host=host)), flush=True)
+                print(json.dumps(dict(port=server.server_address[1], host=host)), flush=True)
                 diagnose('webdav', 'loopback_ready')
-                while command := sys.stdin.buffer.readline(32):
+                while command := sys.stdin.buffer.readline(96 if delete_adb else 32):
                     if command == b'STATUS\n':
                         print(json.dumps(server.dav_handler.session_report(), ensure_ascii=False, separators=(',', ':')), flush=True)
                     elif command == b'SUSPEND\n':
                         device.stop_admission(StopReason.SLEEP)
                     elif command == b'STOP\n':
                         break
+                    elif (mtp_upload or hybrid_upload) and server.dav_handler.finder_stop(command):
+                        continue
+                    elif delete_adb and command.endswith(b'\n'):
+                        decision = server.dav_handler.delete_trial.control(command)
+                        print(json.dumps(decision, ensure_ascii=False), flush=True)
                     else:
                         raise ValueError('invalid private control command')
             finally:
                 stop_storage.set()
+                if delete_adb:
+                    device.stop_admission(StopReason.CLOSED)
                 server.shutdown()
                 thread.join(timeout=5)
                 storage_poll.join(timeout=6)
@@ -1220,6 +1520,7 @@ def serve(worker, expected_interface=None, lease=None):
 
 
 if __name__ == '__main__':
+    sys.modules['finder_personal_service'] = sys.modules[__name__]
     try:
         use_native_request_parser(Path(__file__).resolve().with_name('MacdroidBridgeDAVRequestXML'))
     except ValueError:
@@ -1237,7 +1538,31 @@ if __name__ == '__main__':
             with open(os.devnull, 'wb') as stderr:
                 os.dup2(stderr.fileno(), 2)
         try:
-            serve(worker, int(sys.argv[1]) if len(sys.argv) == 2 else None, lease)
+            adb = os.environ.pop('MOUNTORA_ADVANCED_ADB', None)
+            mtp_upload = os.environ.get('MOUNTORA_MTP_UPLOAD_TRIAL')
+            if mtp_upload is not None and not worker.with_name('mtp_upload_trial.py').is_file():
+                raise Failure(403, 'native MTP uploads are excluded from this package')
+            if mtp_upload is not None and (mtp_upload != '1' or adb is not None or lease is None
+                                          or len(sys.argv) != 2 or os.environ.get('MOUNTORA_DOWNLOADS_ONLY') != '1'):
+                raise Failure(503, 'invalid Standard MTP upload trial launch')
+            delete_trial = os.environ.pop('MOUNTORA_ADB_DELETE_TRIAL', None)
+            upload_trial = os.environ.pop('MOUNTORA_ADB_UPLOAD_TRIAL', None)
+            if upload_trial is not None and (not adb or upload_trial != '1' or delete_trial is not None):
+                raise Failure(503, 'invalid upload trial launch')
+            if delete_trial is not None and (not adb or delete_trial != '1'):
+                raise Failure(503, 'invalid deletion trial launch')
+            if adb is not None:
+                if os.environ.get('MOUNTORA_HYBRID_UPLOAD_TRIAL') is not None:
+                    raise Failure(503, 'invalid Hybrid upload launch')
+                key = os.environ.pop('MOUNTORA_ADVANCED_KEY', '')
+                if (lease is None or len(sys.argv) != 1 or os.environ.get('MOUNTORA_DOWNLOADS_ONLY') != '1'
+                        or not re.fullmatch(r'[0-9a-f]{64}', key)):
+                    raise Failure(503, 'invalid ADB launch')
+                serve_adb(adb, key, lease, delete_trial=delete_trial is not None,
+                          upload_trial=upload_trial is not None)
+            else:
+                serve(worker, int(sys.argv[1]) if len(sys.argv) == 2 else None, lease,
+                      mtp_upload=mtp_upload is not None)
         finally:
             if lease is not None:
                 os.close(lease)

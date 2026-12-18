@@ -1,19 +1,45 @@
-# Build 0.2.5 (8) · local development
+# Building Mountora
 
-Use Apple silicon, macOS 26, Command Line Tools with Apple Swift 6.3.3, Python 3.13 for build scripts and the reviewed python.org CPython 3.14.11 framework for the embedded runtime. Use the extracted framework directory ending in Versions/3.14, not a virtual environment. The staging script checks runtime contents and applies the bundled notices. No network or account is needed once these inputs are available.
+The public source on `main` includes the audited inputs for **Beta 7, app version 0.2.9 build 33**. The [Beta 7 source tag](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.7) identifies the frozen public snapshot recorded in `REVISION`. [CHANGELOG.md](CHANGELOG.md) links the earlier releases and records which ones have build-matched source.
 
-The code checkpoint omits reserved artwork. For the exact official build the maintainer supplies branding/Mountora.icns and branding/MenuBarTemplate.png separately. Run the commands below directly without artwork for a generic icon build. Its checksum differs from the branded package. Do not redistribute reserved branding. The source ZIP excludes Git history. The source revision is recorded in REVISION when exported.
+## Local checks
+
+Use an Apple silicon Mac with macOS 26 or later, Command Line Tools with Apple Swift 6.3.3, and Python 3.13 for the build scripts.
 
 ```sh
-export MACDROIDBRIDGE_PYTHON_FRAMEWORK=/absolute/path/to/Python.framework/Versions/3.14
+sh validation/public-ci.sh
 out=$(mktemp -d)
-sh macos/MacdroidBridgeApp/FinderBeta/build-personal.sh "$out" release
+sh macos/MacdroidBridgeApp/FinderBeta/build-personal.sh "$out" mock
 (cd "$out" && shasum -a 256 -c SHA256SUMS)
-codesign --verify --deep --strict "$out/Mountora-Beta-Installer.app"
 ```
 
-The installer is 1.1.5 build 8. Signatures are ad hoc. No notarization or independent clean-Mac acceptance. Compare builds by verifying the manifest, code signatures and file content. Compiler paths, signing, archive metadata and runtime inputs can change binary hashes. Do not infer identical binaries from the revision. Verify the trusted old and new ZIPs in isolated stores with `sh macos/InstallerPreview/Isolated/verify-upgrade.sh OLD_ZIP OLD_SHA256 NEW_ZIP NEW_SHA256`. Do not point installation tests at a live store. Release tests and historical evidence remain in the engineering repository.
+The mock installer uses local fixtures. Historical signed-update and installer checks use disposable stores. See [updater trust provisioning](docs/UPDATE-SIGNING.md) for the signed installer workflow.
 
-Mountora uses factual model identifiers and product names from [Samsung support](https://www.samsung.com/levant/support/model/SM-S721BLBCMEA/), the [OPPO Reno11 F declaration](https://www.oppo.com/content/dam/oppo/uk/static/certification/Reno11%20F%205G%28CPH2603%29_SoC.pdf) and [OPPO Reno11 A specifications](https://www.oppo.com/jp/smartphones/series-reno/reno11-a/specs/). OPPO reports CPH2603 in both regions, so Mountora shows the manufacturer and model code when MTP provides only that identifier.
+## Beta 7 · standalone file management preview
 
-For updater trust provisioning, [see the offline signing workflow](docs/UPDATE-SIGNING.md). Leave the key unset for local manual-only builds.
+Select the `downloads` build mode and enable both preview flags shown below. It produces **Mountora File Management Preview.app**. Each mount starts read-only. See the [Beta 7 release](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.7) for the scope of the experimental write features.
+
+Use the reviewed arm64 CPython 3.14.11 framework directory ending in `Versions/3.14`. The original build reused the reviewed staged Build 31 runtime. The build script also supports staging the framework directly. Compile the Android helper with Zig 0.15.2 and verify its pinned digest.
+
+```sh
+out=$(mktemp -d)
+zig cc -target aarch64-linux-musl -static -D__ANDROID__=1 -std=c11 \
+  -O2 -fno-inline-functions -Wall -Wextra -Werror -s \
+  validation/adb-atomic/staged-upload.c -o "$out/mountora-exclusive-upload-probe"
+printf '%s  %s\n' \
+  6402566fb14af6ef8d63bae8dc27322a8627a02e2e89e9c6ff53b11cd9659659 \
+  "$out/mountora-exclusive-upload-probe" | shasum -a 256 -c
+
+MACDROIDBRIDGE_PYTHON_FRAMEWORK=/absolute/path/to/Python.framework/Versions/3.14 \
+MOUNTORA_BUILD_DELETE_TRIAL=1 \
+MOUNTORA_BUILD_FILE_MANAGEMENT_PREVIEW=1 \
+MOUNTORA_BUILD_PINNED_ADB_AGENT="$out/mountora-exclusive-upload-probe" \
+  sh macos/MacdroidBridgeApp/FinderBeta/build-personal.sh "$out" downloads
+
+app="$out/payload/Mountora File Management Preview.app"
+codesign --verify --deep --strict "$app"
+/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist"
+```
+
+Expect `0.2.9` and `33`. If using the reviewed pre-staged runtime from the original build, set `MOUNTORA_REUSE_STAGED_RUNTIME=1` and point `MACDROIDBRIDGE_PYTHON_FRAMEWORK` at that staged directory. The official build used reserved artwork recorded under `branding/`. Local signatures are ad hoc. Compiler, runtime, archive and artwork inputs can change binary hashes. Verify the published ZIP against the checksum on its release page.

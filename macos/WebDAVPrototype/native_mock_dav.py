@@ -14,8 +14,7 @@ from synthetic_streaming_dav import StreamingWriteHandler, SyntheticDAVServer
 from webdav import CHUNK, Failure, Identity, Listing, Node, State, safe_name
 
 MAX_UPLOAD = (1 << 32) - 14
-MAX_HTTP_CONTENT = 9_999_999_999
-MAX_PAYLOAD = (1 << 63) - 1 - 12  # Match signed file offsets and the MTP header.
+MAX_PAYLOAD = (1 << 63) - 1  # Match signed file offsets.
 MAX_CHUNKED_SPOOL = 16 * 1024 * 1024
 MAX_REPLY = 256 * 1024
 ORDINARY_WINDOW = 512 * 1024
@@ -25,6 +24,19 @@ PERSONAL_REPLY = 12 * 1024 * 1024
 RECONNECT_GUIDANCE = ('Transfer outcome uncertain. Eject the Finder volume if present, unplug the phone, '
                       'then reconnect it unlocked in File Transfer mode. Check the affected files '
                       'before retrying. MacdroidBridge will not retry or delete them automatically.')
+
+
+def require_upload_size(size, limit):
+    if type(size) is not int or not 0 <= size <= MAX_PAYLOAD:
+        reason = 'Upload size exceeds the supported file-offset range.'
+        capability = 'file-offset-range'
+    elif size > limit:
+        reason = f'Uploads above {limit} bytes are unverified for this storage.'
+        capability = 'large-upload-unverified'
+    else:
+        return
+    raise Failure(413, reason, {'Content-Type': 'text/plain; charset=utf-8',
+                                'X-Macdroid-Capability': capability}, reason.encode())
 
 
 class UploadSource:
@@ -49,6 +61,17 @@ class UploadSource:
                 return b''
             block.extend(data)
         return bytes(block)
+
+    def check(self):
+        try:
+            if self.session is not None:
+                self.session.check()
+            if self.cancel is not None:
+                self.cancel.check()
+            return True
+        except (Failure, OSError) as error:
+            self.error = error if isinstance(error, Failure) else Failure(400, 'upload interrupted')
+            return False
 
     def _fragment(self, limit):
         try:
@@ -109,13 +132,12 @@ class NativeMockDevice:
             if not expect_mock and not hmac.compare_digest(
                     hello.get('sessionToken', '').encode(), session_token.encode()):
                 raise Failure(503, 'guarded worker identity mismatch')
-            self._upload_limit = MAX_HTTP_CONTENT if expect_mock and hello.get('sentinelUpload') is True else MAX_UPLOAD
-            self.finder_upload_limit = MAX_UPLOAD
-            experimental_limit = hello.get('experimentalUploadLimit')
-            if expect_mock and hello.get('sentinelUpload') is True and type(experimental_limit) is int:
-                if not MAX_UPLOAD < experimental_limit <= MAX_PAYLOAD:
-                    raise Failure(503, 'invalid experimental upload limit')
-                self.finder_upload_limit = self._upload_limit = experimental_limit
+            self.finder_upload_limit = self._upload_limit = MAX_UPLOAD
+            if expect_mock and hello.get('sentinelUpload') is True:
+                limit = hello.get('sentinelUploadLimit', hello.get('experimentalUploadLimit'))
+                if type(limit) is not int or not MAX_UPLOAD < limit <= MAX_PAYLOAD:
+                    raise Failure(503, 'invalid large-upload limit from mock worker')
+                self.finder_upload_limit = self._upload_limit = limit
             if not expect_mock and hello.get('ordinaryReadWindow') == ORDINARY_WINDOW:
                 self._binary_read = hello.get('personalStorage') is True and hello.get('binaryRead') is True
                 self.read_window_size = ORDINARY_WINDOW
@@ -160,7 +182,7 @@ class NativeMockDevice:
         if self._process.poll() is not None:
             current = self.session_state.snapshot()['state']
             if current == 'ready':
-                self.stop_admission(StopReason.CLOSED if self._process.returncode == 0 else StopReason.WORKER_EXIT)
+                self.stop_admission({0: StopReason.CLOSED, 44: StopReason.USB_LOST}.get(self._process.returncode, StopReason.WORKER_EXIT))
         return self.session_state.snapshot()
 
     def _check_available(self):
@@ -198,6 +220,29 @@ class NativeMockDevice:
                             raise ValueError('invalid directory cancellation acknowledgement')
                         raise
                     self._process.stdin.write(b'continue\n')
+                    self._process.stdin.flush()
+                    continue
+                if 'uploadAllocated' in reply:
+                    handle = reply['uploadAllocated']
+                    on_allocated = getattr(self, 'on_trial_allocation', None)
+                    if (method != 'put' or source is None or on_allocated is None
+                            or type(handle) is not int or not 0 < handle < 0xffffffff):
+                        raise ValueError('unexpected MTP allocation signal')
+                    on_allocated(handle)
+                    continue
+                if 'uploadDataSent' in reply:
+                    sent, handle = reply['uploadDataSent'], reply.get('handle')
+                    on_data_sent = getattr(self, 'on_trial_data_sent', None)
+                    if (method != 'put' or source is None or on_data_sent is None
+                            or type(handle) is not int or not 0 < handle < 0xffffffff
+                            or type(sent) is not int or not 0 < sent <= CHUNK):
+                        raise ValueError('unexpected MTP data signal')
+                    on_data_sent(handle, sent)
+                    continue
+                if reply.get('checkUpload') is True:
+                    if method != 'put' or source is None:
+                        raise ValueError('unexpected upload check')
+                    self._process.stdin.write(b'\x01' if source.check() else b'\x00')
                     self._process.stdin.flush()
                     continue
                 if 'pull' not in reply:
@@ -240,6 +285,14 @@ class NativeMockDevice:
             raise self._recovery_failure()
         if source is not None and source.error is not None:
             raise source.error
+        if method == 'put' and not self._expect_mock:
+            reasons = {
+                413: 'Android rejected this upload size on the destination storage.',
+                428: 'Approve the next unverified large upload in the Mountora menu.',
+                507: 'Android reported insufficient or unverifiable free space for this upload.',
+            }
+            if (reason := reasons.get(reply['status'])) is not None:
+                raise Failure(reply['status'], reason, {'Content-Type': 'text/plain; charset=utf-8'}, reason.encode())
         if reply['status'] != 200:
             raise Failure(reply['status'], 'native request failed')
         return reply
@@ -362,8 +415,7 @@ class NativeMockDevice:
                 raise Failure(507, 'spool unavailable') from error
             finally:
                 self._spool_lock.release()
-        if type(size) is not int or not 0 <= size <= self._upload_limit:
-            raise Failure(413, 'object exceeds native frame size')
+        require_upload_size(size, self._upload_limit)
         with self._exclusive():
             if self.destination(parent, name) != replacing:
                 raise Failure(409, 'native destination changed')

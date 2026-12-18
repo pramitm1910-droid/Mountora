@@ -10,20 +10,6 @@ import IOUSBHost
 enum PersonalUSBMain {
     private static let log = Logger(subsystem: "org.macdroidbridge.personal", category: "usb-agent")
 
-    // Optional offline qualification, kept out of both package and source.
-    private static func receipt() -> Data? {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Mountora/VerifiedTransfers/build6.signature")
-        let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_size == 64,
-              info.st_mode & S_IFMT == S_IFREG else { return nil }
-        var bytes = [UInt8](repeating: 0, count: 64)
-        guard read(fd, &bytes, 64) == 64 else { return nil }
-        return Data(bytes)
-    }
     #if PERSONAL_METADATA_VALIDATION
     private static let metadataOnly = true
     #else
@@ -32,12 +18,16 @@ enum PersonalUSBMain {
     private static let metadataOperations: Set<UInt16> = [
         0x1001, 0x1002, 0x1003, 0x1004, 0x1005, 0x1007, 0x1008, 0x9803, 0x9805,
     ]
+    #if PERSONAL_READ_ONLY
+    private static let downloadOperations = metadataOperations.union([0x101B, 0x95C1])
+    #endif
 
     static func main() {
         signal(SIGPIPE, SIG_IGN)
         do { try run(Array(CommandLine.arguments.dropFirst())) }
         catch USBMutationFence.Failure.reconnect { log.error("stage=storage outcome=reconnect_required"); exit(47) }
         catch PersonalStorageFailure.notReady { log.error("stage=storage outcome=not_ready"); exit(41) }
+        catch PersonalStorageFailure.descriptorsUnavailable { log.error("stage=storage outcome=descriptors_unavailable"); exit(48) }
         catch PersonalStorageFailure.ambiguous { log.error("stage=storage outcome=ambiguous"); exit(42) }
         catch PersonalStorageFailure.interrupted { log.error("stage=storage outcome=retry_interrupted"); exit(46) }
         catch USBTargetSelection.Rejection.noTarget { log.error("stage=discovery outcome=no_target"); exit(43) }
@@ -59,7 +49,11 @@ enum PersonalUSBMain {
             return
         }
         if args == ["--mode-check"] {
+            #if PERSONAL_READ_ONLY
+            print("downloads-only")
+            #else
             print(metadataOnly ? "metadata-only" : "ordinary")
+            #endif
             return
         }
         #if PERSONAL_AGENT_TEST
@@ -121,10 +115,10 @@ enum PersonalUSBMain {
         let environment = ProcessInfo.processInfo.environment
         let catalogCount = Int(environment["MACDROIDBRIDGE_MOCK_DIRECTORY_COUNT"] ?? "") ?? 0
         guard (0...1_000_000).contains(catalogCount) else { throw WriteFailure.invalidInput }
-        try serve(OrdinaryMockTransport(storageRoot: true, emptyStorageReplies: 1,
-                                        capacity: 128_000_000_000, catalogCount: catalogCount,
-                                        catalogBulk: catalogCount > 0, secondStorage: true), registryID: 77,
-                  token: args[1], output: output, readinessWait: { _ in })
+        let fixture = OrdinaryMockTransport(storageRoot: true, emptyStorageReplies: 1,
+                                            capacity: 128_000_000_000, catalogCount: catalogCount,
+                                            catalogBulk: catalogCount > 0, secondStorage: true)
+        try serve(fixture, registryID: 77, token: args[1], output: output, readinessWait: { _ in })
         #endif
         #elseif canImport(IOUSBHost)
         guard args.count == 5, let expected = UInt64(args[3]), expected != 0,
@@ -142,7 +136,7 @@ enum PersonalUSBMain {
             let transport = try IOUSBHostMTPTransport(service: service, interestHandler: termination.interestHandler, finderLease: lease)
             log.info("stage=usb_interface outcome=opened")
             try serve(transport, registryID: selection.deviceID, token: args[1], output: output,
-                      termination: termination, qualification: receipt(), fence: fence,
+                      termination: termination, localQualification: true, fence: fence,
                       linkRate: CandidateUSBInterface.linkRate(service, deviceID: selection.deviceID))
         }
         #else
@@ -150,11 +144,19 @@ enum PersonalUSBMain {
         #endif
     }
 
+    private static var disposableMTPUpload: Bool {
+        #if MOUNTORA_MTP_UPLOAD_TRIAL
+        ProcessInfo.processInfo.environment["MOUNTORA_MTP_UPLOAD_TRIAL"] == "1"
+        #else
+        false
+        #endif
+    }
+
     private static func serve(_ transport: MTPTransport, registryID: UInt64, token: String,
                               output: FileHandle, termination: MTPUSBTerminationBridge? = nil,
                               readinessWait: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
                               largeUpload: VerifiedLargeUploadProfile? = nil,
-                              qualification: Data? = nil, fence: USBMutationFence? = nil, linkRate: UInt64? = nil) throws {
+                              localQualification: Bool = false, fence: USBMutationFence? = nil, linkRate: UInt64? = nil) throws {
         #if PERSONAL_METADATA_VALIDATION
         let admittedCommands = OSAllocatedUnfairLock(initialState: 0)
         defer {
@@ -162,12 +164,18 @@ enum PersonalUSBMain {
             log.notice("stage=metadata_acceptance_native admitted_commands=\(count, privacy: .public)")
         }
         #endif
+        let disposable = disposableMTPUpload
         let session = try USBWriteSession(personalTransport: transport, deviceRegistryID: registryID,
                                           sessionToken: token, readinessWait: readinessWait,
                                           milestone: { event in log.info("stage=mtp event=\(event, privacy: .public)") },
-                                          verifiedLargeUpload: largeUpload, qualification: qualification, metadataOnly: metadataOnly) { operation, _, _ in
+                                          verifiedLargeUpload: largeUpload, localQualification: localQualification,
+                                          metadataOnly: metadataOnly, disposableMTPUpload: disposable) { operation, _, _ in
             guard termination?.isTerminated != true else { throw WriteFailure.unavailable }
             guard !metadataOnly || metadataOperations.contains(operation) else { throw WriteFailure.readOnly }
+            #if PERSONAL_READ_ONLY
+            guard downloadOperations.contains(operation) ||
+                (disposable && (operation == 0x100C || operation == 0x100D)) else { throw WriteFailure.readOnly }
+            #endif
             if let mutation = WriteCommand(rawValue: operation), mutation != .propertyDescriptor {
                 try fence?.begin()
             }
@@ -178,7 +186,7 @@ enum PersonalUSBMain {
         defer { session.disconnect() }
         termination?.bind(stopAdmission: { [weak session] in session?.stopAdmission() },
                           invalidate: { log.info("stage=usb_interface outcome=detached"); exit(44) })
-        try CandidateWriteWorker.run(session, output: output, personal: true, linkRate: linkRate, mutationSettled: {
+        try CandidateWriteWorker.run(session, output: output, personal: true, linkRate: linkRate, disposableMTPUpload: disposable, mutationSettled: {
             guard session.canRecover(generation: session.generation) else { throw WriteFailure.unavailable }
             try fence?.settled()
         })

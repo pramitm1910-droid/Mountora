@@ -596,6 +596,8 @@ class Response:
     body_length: int = 0
 
 class Handler:
+    verify_members_on_collection_stat = True
+
     def __init__(self, metadata: MetadataProvider, content: ContentProvider, *, authorization=None, mount_name=None):
         self.metadata, self.content = metadata, content
         self.authorization = authorization
@@ -609,11 +611,14 @@ class Handler:
             node = matches[0]
         if not self.metadata.current(node): raise Failure(409, 'stale identity')
         return node
+    def _propfind_children(self, parts, node):
+        return complete_children(self.metadata, node)
+
     def _propfind(self, parts, node, depth, mode, requested):
         entries = [(parts, node, parts[-1] if parts else node.name)]
-        if node.directory:
+        if node.directory and (depth == '1' or self.verify_members_on_collection_stat):
             try:
-                children = complete_children(self.metadata, node) # Even Depth 0 rejects unavailable/partial collections.
+                children = self._propfind_children(parts, node)
             except Failure as error:
                 error.resource_kind = 'directory'
                 get_dir_id = getattr(self.metadata, 'directory_id', None)

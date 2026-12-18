@@ -10,6 +10,7 @@ enum WriteCommand: UInt16, Hashable {
 }
 
 enum WriteFailure: Error, Equatable {
+    case largeUploadApproval
     case unavailable, unsupported, readOnly, busy, conflict, invalidInput, invalidResponse, incomplete
     case directoryLimit
     case rejected(UInt16)
@@ -80,8 +81,8 @@ protocol UploadMetadataVerifier: AnyObject {
 final class NativeWrites {
     static let chunk = 64 * 1024
     static let maximumSize = UInt64(UInt32.max) - 13
-    // Include the MTP header while staying representable by signed file offsets.
-    static let maximumPayload = UInt64(Int64.max) - 12
+    // File offsets are signed 64-bit. USB framing arithmetic is unsigned.
+    static let maximumPayload = UInt64(Int64.max)
     static let fileName: UInt16 = 0xDC07
 
     private let transport: WriteTransport
@@ -108,11 +109,13 @@ final class NativeWrites {
     }
 
     func upload(_ name: String, to location: WriteLocation, size: UInt64,
-                replacing expected: WriteObject? = nil,
+                replacing expected: WriteObject? = nil, retainUncertainObject: Bool = false,
                 onAllocated: (UInt32) throws -> Void = { _ in }, cancelled: () throws -> Void,
                 read: (Int) throws -> Data) throws -> UInt32 {
         try exclusive {
-            try require(.sendInfo, .sendObject, .delete)
+            try require(.sendInfo, .sendObject)
+            if !retainUncertainObject { try require(.delete) }
+            guard expected == nil || !retainUncertainObject else { throw WriteFailure.unsupported }
             if size > Self.maximumSize {
                 guard expected == nil else { throw WriteFailure.unsupported }
                 guard let limit = (transport as? LargeUploadTransport)?.maximumSentinelUpload,
@@ -164,11 +167,12 @@ final class NativeWrites {
                 throw WriteFailure.conflict
             }
             try vacant(name, in: location)
-            return try transfer(name, to: location, size: size, onAllocated: onAllocated, cancelled: cancelled, read: read)
+            return try transfer(name, to: location, size: size, retainUncertainObject: retainUncertainObject,
+                                onAllocated: onAllocated, cancelled: cancelled, read: read)
         }
     }
 
-    private func transfer(_ name: String, to location: WriteLocation, size: UInt64,
+    private func transfer(_ name: String, to location: WriteLocation, size: UInt64, retainUncertainObject: Bool = false,
                           onAllocated: (UInt32) throws -> Void, cancelled: () throws -> Void, read: (Int) throws -> Data) throws -> UInt32 {
         try cancelled()
         let handle = try create(name, in: location, size: size <= Self.maximumSize ? size : UInt64(UInt32.max), folder: false)
@@ -204,6 +208,7 @@ final class NativeWrites {
             try (transport as? UploadMetadataVerifier)?.verifyCompletedUpload(staged, size: size, generation: generation)
             return handle
         } catch {
+            if retainUncertainObject { throw WriteFailure.recoveryRequired(handle) }
             try discard(staged)
             throw error
         }
@@ -231,19 +236,23 @@ final class NativeWrites {
             try current(object)
             if name == object.name { return }
             try vacant(name, in: object.location, excluding: object)
-            let reply = try transport.command(.propertyDescriptor,
-                                              [UInt32(Self.fileName), UInt32(object.format)],
-                                              data: nil, generation: generation)
-            try check(reply)
-            var reader = MTPDataReader(data: reply.data)
-            guard let property = try? reader.readUInt16(), property == Self.fileName,
-                  let type = try? reader.readUInt16(), type == 0xFFFF,
-                  let access = try? reader.readUInt8(), access == 1 else { throw WriteFailure.unsupported }
+            try requireWritableFilename(format: object.format)
             var writer = MTPDataWriter()
             writer.writeMTPString(name)
             try check(transport.command(.setProperty, [object.handle, UInt32(Self.fileName)],
                                         data: writer.bytes, generation: generation))
         }
+    }
+
+    private func requireWritableFilename(format: UInt16) throws {
+        let reply = try transport.command(.propertyDescriptor,
+                                          [UInt32(Self.fileName), UInt32(format)],
+                                          data: nil, generation: generation)
+        try check(reply)
+        var reader = MTPDataReader(data: reply.data)
+        guard let property = try? reader.readUInt16(), property == Self.fileName,
+              let type = try? reader.readUInt16(), type == 0xFFFF,
+              let access = try? reader.readUInt8(), access == 1 else { throw WriteFailure.unsupported }
     }
 
     func move(_ object: WriteObject, to destination: WriteLocation) throws {
