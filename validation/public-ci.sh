@@ -31,8 +31,8 @@ installer=macos/InstallerPreview/Isolated
   "$finder/PersonalAttachment.swift" "$finder/MountoraUpdater.swift" \
   "$installer/Installation.swift" "$installer/MountoraLauncher.swift" "$installer/UpdateActivation.swift" \
   macos/MTPProbe/Sources/MTPProbeLib/USBTargetSelection.swift macos/MTPProbe/Sources/MTPProbeLib/FinderUSBLease.swift
-python3 -B "$finder/write-beta-info.py" "$scratch/Beta7.plist" \
+python3 -B "$finder/write-beta-info.py" "$scratch/Beta8.plist" \
   --personal --downloads --delete-trial --file-management-preview
-test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$scratch/Beta7.plist")" = 0.2.9
-test "$(/usr/bin/plutil -extract CFBundleVersion raw "$scratch/Beta7.plist")" = 33
+test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$scratch/Beta8.plist")" = 0.2.9
+test "$(/usr/bin/plutil -extract CFBundleVersion raw "$scratch/Beta8.plist")" = 34
 sh validation/test-mountora-updater.sh

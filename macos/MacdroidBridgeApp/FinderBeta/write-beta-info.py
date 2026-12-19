@@ -49,7 +49,7 @@ with open(sys.argv[1], 'xb') as stream:
                        CFBundleName=name, CFBundleDisplayName=name,
                        **({'CFBundleIconFile': 'Mountora.icns'} if (Path(sys.argv[1]).parent / 'Resources/Mountora.icns').is_file() else {}), NSHumanReadableCopyright='© 2026 Pramit M',
                        CFBundleExecutable='MacdroidBridgeBeta', CFBundlePackageType='APPL',
-                       CFBundleVersion='33' if file_preview else '31' if mtp_trial else '21' if delete_trial else ('12' if '--beta4' in sys.argv[2:] else ('9' if personal else '7')),
+                       CFBundleVersion='34' if file_preview else '31' if mtp_trial else '21' if delete_trial else ('12' if '--beta4' in sys.argv[2:] else ('9' if personal else '7')),
                        CFBundleShortVersionString='0.2.9' if delete_trial or '--beta4' in sys.argv[2:] else ('0.2.6' if personal else '0.2.4'),
                        **({'MountoraADBUploadAgentSHA256':
                            '6402566fb14af6ef8d63bae8dc27322a8627a02e2e89e9c6ff53b11cd9659659'

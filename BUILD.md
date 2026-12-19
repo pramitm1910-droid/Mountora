@@ -1,6 +1,6 @@
 # Building Mountora
 
-The public source on `main` includes the audited inputs for **Beta 7, app version 0.2.9 build 33**. The [Beta 7 source tag](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.7) identifies the frozen public snapshot recorded in `REVISION`. [CHANGELOG.md](CHANGELOG.md) links the earlier releases and records which ones have build-matched source.
+The standalone preview builds as **Beta 8, app version 0.2.9 build 34**. The [Beta 8 tag](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.8) pins its source. The [Beta 7 source tag](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.7) identifies the historical snapshot recorded in `REVISION`. See [CHANGELOG.md](CHANGELOG.md) for earlier builds.
 
 ## Local checks
 
@@ -15,11 +15,11 @@ sh macos/MacdroidBridgeApp/FinderBeta/build-personal.sh "$out" mock
 
 The mock installer uses local fixtures. Historical signed-update and installer checks use disposable stores. See [updater trust provisioning](docs/UPDATE-SIGNING.md) for the signed installer workflow.
 
-## Beta 7 · standalone file management preview
+## Beta 8 · standalone file management preview
 
-Development builds withdraw Finder deletion, move and rename on Android. The historical `MOUNTORA_BUILD_DELETE_TRIAL` build flag still selects the preview packaging profile and upload support. It cannot activate deletion. Use the frozen tag when comparing historical Beta 7 behavior. See [source identity](docs/SOURCE-IDENTITY.md).
+Beta 8 withdraws Finder deletion, move and rename on Android. The historical `MOUNTORA_BUILD_DELETE_TRIAL` build flag still selects the preview packaging profile and upload support. It cannot activate deletion. Use the frozen tag when comparing historical Beta 7 behavior. See [source identity](docs/SOURCE-IDENTITY.md).
 
-Select the `downloads` build mode and enable both preview flags shown below. It produces **Mountora File Management Preview.app**. Each mount starts read-only. See the [Beta 7 release](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.7) for the scope of the experimental write features.
+Select the `downloads` build mode and enable both preview flags shown below. It produces **Mountora File Management Preview.app**. Each mount starts read-only. See the [Beta 8 release](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.8) for the scope of the experimental upload feature.
 
 Use the reviewed arm64 CPython 3.14.11 framework directory ending in `Versions/3.14`. The original build reused the reviewed staged Build 31 runtime. The build script also supports staging the framework directly. Compile the Android helper with Zig 0.15.2 and verify its pinned digest.
 
@@ -44,4 +44,4 @@ codesign --verify --deep --strict "$app"
 /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist"
 ```
 
-Expect `0.2.9` and `33`. If using the reviewed pre-staged runtime from the original build, set `MOUNTORA_REUSE_STAGED_RUNTIME=1` and point `MACDROIDBRIDGE_PYTHON_FRAMEWORK` at that staged directory. The official build used reserved artwork recorded under `branding/`. Local signatures are ad hoc. Compiler, runtime, archive and artwork inputs can change binary hashes. Verify the published ZIP against the checksum on its release page.
+Expect `0.2.9` and `34`. If using the reviewed pre-staged runtime from the original build, set `MOUNTORA_REUSE_STAGED_RUNTIME=1` and point `MACDROIDBRIDGE_PYTHON_FRAMEWORK` at that staged directory. The official build used reserved artwork recorded under `branding/`. Local signatures are ad hoc. Compiler, runtime, archive and artwork inputs can change binary hashes. Verify the published ZIP against the checksum on its release page.

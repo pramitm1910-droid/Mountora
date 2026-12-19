@@ -8,13 +8,22 @@ Mountora began as MacdroidBridge. The milestones below summarize checkpoints bac
 
 | GitHub release | App version | Build | Source and distribution |
 | --- | --- | ---: | --- |
-| [Beta 7](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.7) | 0.2.9 | 33 | [Audited source snapshot](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.7). See [BUILD.md](BUILD.md) for the build profile on main. |
+| [Beta 8](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.8) | 0.2.9 | 34 | [Tagged source](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.8) and [build instructions](BUILD.md). |
+| [Beta 7](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.7) | 0.2.9 | 33 | [Audited source snapshot](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.7). |
 | [Beta 6](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.6) | 0.2.9 | 19 | [Audited source snapshot](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.6). |
 | [Beta 5](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.5) | 0.2.9 | 13 | Read-only release ZIP and checksum. The GitHub tag records publication. |
 | [Beta 4](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.4) | 0.2.9 | 12 | Release ZIP, checksum and [build notes](docs/BETA-4.md). The GitHub tag records publication. |
 | [Beta 3](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.3) | 0.2.5 | 8 | [Source ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.3/Mountora-source.zip). |
 | [Beta 2](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.2) | 0.2.4 | 7 | [Source ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.2/Mountora-source.zip). |
 | [Beta 1](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.1) | 0.2 | 3 | Installer withdrawn. See the historical provenance below. |
+
+## 0.2.9 build 34 · Beta 8 Finder reliability prerelease
+
+- Standard MTP preserves session ownership after a failed OpenSession and distinguishes send and response timeouts. Five Samsung Galaxy S24 FE reconnections mounted read-only without timeouts. [#12](https://github.com/pramitm1910-droid/Mountora/issues/12)
+- Finder eject recovers from a busy mount after USB disconnect. A physical unplug during a copy produced Finder error −36. Normal eject succeeded after the busy hold was released, and Mountora closed the old listener. [#13](https://github.com/pramitm1910-droid/Mountora/issues/13)
+- WebDAV validates streamed reads before completing the body. In an offline Finder test, the interrupted copy returned error −8084 and left no destination file. The control copy matched 16,777,216 bytes and SHA-256. [#14](https://github.com/pramitm1910-droid/Mountora/issues/14)
+
+Finder deletion, move and rename on Android are disabled while source identity protection remains open. [#15](https://github.com/pramitm1910-droid/Mountora/issues/15)
 
 ## 0.2.9 build 33 · Beta 7 experimental file management prerelease
 

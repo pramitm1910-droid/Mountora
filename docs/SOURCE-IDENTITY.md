@@ -1,6 +1,6 @@
 # Source identity on Android shared storage
 
-[Issue #15](https://github.com/pramitm1910-droid/Mountora/issues/15) remains open for a qualified Android backend. Development builds refuse Finder deletion, rename and move on phones. Manage existing files on the device. The released Beta 6 and Beta 7 packages still contain experimental deletion.
+[Issue #15](https://github.com/pramitm1910-droid/Mountora/issues/15) remains open for a qualified Android backend. Beta 8 refuses Finder deletion, rename and move on phones. Manage existing files on the device. The released Beta 6 and Beta 7 packages still contain experimental deletion.
 
 ## Why the trial was removed
 
