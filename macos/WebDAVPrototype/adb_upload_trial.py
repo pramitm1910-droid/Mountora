@@ -17,11 +17,11 @@ from adb_finder import ADBFinderServer, ReadOnlyADBHandler
 from finder_ordinary_streaming import finder_chunks
 from finder_write_dav import FinderLocks, SIDECAR_LIMIT, name_key
 from synthetic_streaming_dav import upload_chunks
-from upload_journal import NEEDS_INSPECTION, UploadJournal
+from upload_journal import NEEDS_INSPECTION, PAYLOAD_LIMIT, UploadJournal
 from webdav import (ALLOW, MUTATING, Cancel, Failure, Node, Response, State,
                     path_parts, read_request_body, read_request_head, request_resource_path)
 
-LIMIT = 8 * 1024 * 1024
+LIMIT = PAYLOAD_LIMIT
 FIXTURE = re.compile(r'Mountora-Upload-[a-f0-9]{16,32}\.bin')
 AGENT = '/data/local/tmp/mountora-exclusive-upload-probe'
 PUBLICATION_COMMAND = 'openat(O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW)'
@@ -247,7 +247,9 @@ class UploadTrialHandler(ReadOnlyADBHandler):
                     source.flush()
                     os.fsync(source.fileno())
                     source.seek(0)
-                    self.journal.save(record, 'received', sha256=digest.hexdigest())
+                    record['sha256'] = digest.hexdigest()
+                    self.journal.retain(record, source)
+                    self.journal.save(record, 'received', retained=True)
                     self._publish(path, source, record, cancel)
                 except (Failure, OSError, subprocess.SubprocessError):
                     phase = record.get('phase')
