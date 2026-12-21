@@ -12,7 +12,8 @@ if [ "$file_preview" != 0 ]; then
     test "$file_preview" = 1 && test "$delete_trial" = 1 && test "$mtp_trial" = 0 || exit 2
 fi
 if [ "$mtp_trial" != 0 ]; then
-    test "$mtp_trial" = 1 && test "$delete_trial" = 1 || exit 2
+    printf '%s\n' 'Native MTP publication has no qualified collision protection.' >&2
+    exit 2
 fi
 if [ "$delete_trial" != 0 ]; then
     test "$delete_trial" = 1 && test "$mode" = downloads && test -z "${MOUNTORA_UPDATE_PUBLIC_KEY:-}" || exit 2

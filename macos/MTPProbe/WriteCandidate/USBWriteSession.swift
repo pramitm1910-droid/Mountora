@@ -241,11 +241,11 @@ final class USBWriteSession: CandidateWorkerSession, SentinelUploadPermission, U
                 personalDeviceName = String(label.prefix(48))
             }
             #if !PERSONAL_READ_ONLY
-            personalWritable = !metadataOnly && selected.accessCapability == 0 &&
+            personalWritable = fixtureMutations && !metadataOnly && selected.accessCapability == 0 &&
                 [UInt16(0x100B), 0x100C, 0x100D].allSatisfy(operations.contains)
             #endif
             if disposableMTPUpload {
-                personalWritable = !metadataOnly && selected.accessCapability == 0 &&
+                personalWritable = fixtureMutations && !metadataOnly && selected.accessCapability == 0 &&
                     [UInt16(0x100C), 0x100D].allSatisfy(operations.contains) &&
                     canReadFullObject(8 * 1024 * 1024)
             }

@@ -21,10 +21,16 @@ The native MTP worker previously checked object metadata and then issued a separ
 
 ## Qualification before re-enabling
 
-Capture the storage namespace, both parent identities where applicable, source name and version, exact destination and a one-use operation ID at confirmation. Reject ambiguous mappings. Persist intent before dispatch. Require one backend operation to check all preconditions, enforce destination absence and record the result with the effect. Conflicts must preserve the entire namespace. No check followed by an unconditional operation qualifies.
+Capture the storage namespace, both parent identities where applicable, source name and version, exact destination and a one-use operation ID at confirmation. Reject ambiguous mappings. Persist intent before dispatch. Require one backend operation to check all preconditions, enforce destination absence and record the result with the effect. Precondition conflicts must preserve the entire namespace. If a mismatch is discovered after displacement, keep the displaced bytes in quarantine for inspection. No check followed by an unconditional operation qualifies.
 
 After disconnect or process death, query an authoritative receipt bound to both ID and intent. An absent or mismatched receipt leaves the operation unresolved and blocks retries. Never infer success from a missing source or matching bytes. Keep user paths and device identifiers out of diagnostics.
 
 Run `python3 -B validation/test-conditional-mutations.py` for a disposable SQLite model with a separate client journal. SQLite owns every entry in this fixture. The model cannot protect Android paths and is excluded from the app. For a candidate backend repeat the same tests against actual disposable device files with an independent writer, including name reuse, same-content replacements, both parent swaps, destination races, disconnect before dispatch and lost replies after commit. Record outcomes and hashes for all participants.
 
 Run `sh validation/public-ci.sh` on macOS for the production handler refusal tests, the Swift command guard and the existing mock regressions. No test in this suite qualifies a physical device.
+
+## Recovery and editor fixtures
+
+The offline model captures the opened bytes and staged edit in the client journal before dispatch. The synthetic storage transaction checks parent, name, version and SHA-256. A save or deletion transfers the previous bytes to a separate quarantine table under the operation ID. A failed receipt insert rolls back the transaction. A mismatched deletion stays in quarantine as a conflict. Purge is a separate call bound to the receipt, version and expected hash.
+
+After a lost reply, compare the receipt with live and quarantined versions in one snapshot. Recovery and explicit purge check case and normalization aliases at both names, including a vacated source. Stop on a third version, including changes through an open descriptor. Never restore or retry automatically. Repeat with an independent writer on each proposed backend and demonstrate Mac export of every retained version. The fixture models exact names with conservative case and normalization collision checks. Its database transaction cannot serialize external Android storage operations.
