@@ -130,7 +130,7 @@ struct FinderVolume {
         ] as CFDictionary)!
         #if MOUNTORA_UPLOAD_TRIAL
         let flags = MNT_NODEV | MNT_NOSUID | MNT_NOEXEC | (uploadTrial ? 0 : MNT_RDONLY)
-        #elseif PERSONAL_METADATA_VALIDATION || PERSONAL_READ_ONLY
+        #elseif PERSONAL_METADATA_VALIDATION || PERSONAL_READ_ONLY || (PERSONAL_USE && !PERSONAL_AGENT_TEST)
         let flags = MNT_NODEV | MNT_NOSUID | MNT_NOEXEC | MNT_RDONLY
         #else
         let flags = MNT_NODEV | MNT_NOSUID | MNT_NOEXEC
@@ -482,7 +482,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #if PERSONAL_USE
     private static let safetyVersion = 2
     private static let safetyKey = "finderBetaSafetyNoticeVersion"
-    #if PERSONAL_METADATA_VALIDATION || PERSONAL_READ_ONLY
+    #if PERSONAL_METADATA_VALIDATION || PERSONAL_READ_ONLY || !PERSONAL_AGENT_TEST
     private var safetyReviewed = true
     #else
     private var safetyReviewed = UserDefaults.standard.integer(forKey: FinderBetaMenu.safetyKey) == FinderBetaMenu.safetyVersion
@@ -573,7 +573,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         _ = add("About and Legal Information", #selector(showLegal), to: menu)
         #if PERSONAL_USE
-        #if !PERSONAL_METADATA_VALIDATION && !PERSONAL_READ_ONLY
+        #if PERSONAL_AGENT_TEST && !PERSONAL_METADATA_VALIDATION && !PERSONAL_READ_ONLY
         largeUploadItem = add("Upload a Verified Copy…", #selector(uploadLargeFile), to: menu)
         #endif
         safetyItem = add("Review Write Safety", #selector(reviewWriteSafety), to: menu)

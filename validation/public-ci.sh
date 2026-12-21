@@ -13,6 +13,7 @@ trap 'rm -rf "$scratch"' EXIT
 )
 export MACDROIDBRIDGE_MOCK_USB_WORKER="$scratch/mock-usb-worker"
 "$MACDROIDBRIDGE_MOCK_USB_WORKER" verify-source-guard
+"$MACDROIDBRIDGE_MOCK_USB_WORKER" verify-native-upload
 export PYTHONPATH="$PWD/macos/WebDAVPrototype:$PWD/macos/WebDAVPrototype/tests"
 python3 -B -m unittest test_source_identity test_beta_session_recovery test_finder_ordinary_streaming test_personal_directory_cache
 python3 -B - <<'PY'

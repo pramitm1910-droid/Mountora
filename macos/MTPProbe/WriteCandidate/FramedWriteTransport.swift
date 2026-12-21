@@ -89,9 +89,9 @@ final class FramedWriteTransport: WriteTransport, AtomicReplacement, LargeUpload
         // Also cover indirect callers such as failed-upload cleanup. No
         // physical session may unlink a handle after a separate lookup.
         switch code {
-        case .delete, .move, .setProperty:
+        case .delete, .move, .setProperty, .sendInfo:
             guard session.fixtureMutations else { throw WriteFailure.readOnly }
-        case .sendInfo, .sendObject, .propertyDescriptor:
+        case .sendObject, .propertyDescriptor:
             break
         }
         guard code != .sendObject, data?.count ?? 0 <= 4096 else { throw WriteFailure.invalidInput }
@@ -132,7 +132,10 @@ final class FramedWriteTransport: WriteTransport, AtomicReplacement, LargeUpload
 
     private func send(size: UInt64, generation: UUID, allowSentinel: Bool,
                       next: (Int) throws -> Data) throws -> WriteReply {
-        try transaction(.sendObject, [], generation: generation) { transaction in
+        // A supported opcode is not an exclusive-create guarantee. This
+        // also guards the large-object path before reading the first byte.
+        guard session.fixtureMutations else { throw WriteFailure.readOnly }
+        return try transaction(.sendObject, [], generation: generation) { transaction in
             var wireBytes: UInt64 = 0
             try UploadDataPhase.send(size: size, transaction: transaction,
                                      endpointPacketSize: session.endpointPacketSize,
