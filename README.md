@@ -5,16 +5,16 @@
 
 # <img src="docs/website/mountora-mark.svg" alt="" width="31"> Mountora
 
-Browse Android storage in Finder over USB. The Beta 5 performance preview mounts compatible phones **read-only** so you can copy files to your Mac. No account or telemetry is required.
+Browse Android storage in Finder over USB. Beta 9 mounts compatible phones **read-only** so you can copy files to your Mac. No account or telemetry is required.
 
 [Compatibility](COMPATIBILITY.md) · [Setup guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Architecture](docs/ARCHITECTURE.md)
 
 > [!WARNING]
 > **Beta 2 and Beta 3 upload safety.** Stop using Beta 2 (0.2.4 build 7) and Beta 3 (0.2.5 build 8) to upload files to Android via Finder. A file created at the same destination name by another app during an upload may be overwritten, even during small uploads. If an upload was interrupted or a file changed unexpectedly, stop writes to the affected folder, keep your originals, and verify the destination before retrying or deleting anything.
 
-## Download Beta 5 · 0.2.9 build 13
+## Download Beta 9 · 0.2.9 build 45
 
-[**Download Beta 5 for Apple silicon**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.5/Mountora-Beta5-0.2.9-13-arm64.zip) · [SHA-256 checksum](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.5/SHA256SUMS) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.5)
+[**Download Beta 9 for Apple silicon**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/Mountora-Beta9-0.2.9-45-arm64.zip) · [SHA-256 checksum](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/SHA256SUMS) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.9)
 
 **Public preview — independent clean-Mac installation testing pending. Unnotarized.**
 
@@ -25,7 +25,9 @@ Browse Android storage in Finder over USB. The Beta 5 performance preview mounts
 
 [Website](https://pramitm1910-droid.github.io/Mountora/) · [Guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Compatibility](COMPATIBILITY.md) · [Release history](CHANGELOG.md)
 
-## Beta 5 performance preview
+[Build 45 source](releases/beta9/source) · [Build instructions](BUILD.md) · [Release provenance](BETA-9.md) · [Earlier read-only Beta 5](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.5)
+
+## Beta 9 read-only build
 
 **Free (₹0).** No Android companion app or root is required.
 
@@ -33,23 +35,23 @@ Browse Android storage in Finder over USB. The Beta 5 performance preview mounts
 - **Advanced (ADB)** browses primary shared storage and downloads through Finder. Requires Google-signed Platform-Tools, USB debugging, and authorization for this Mac.
 - **Hybrid** uses MTP for browsing and can use authorized ADB for eligible repeat reads. MTP is available without ADB. Retry an incomplete copy after an interrupted ADB transfer.
 
-All three modes mount Android storage read-only. Downloads were verified by SHA-256 in acceptance testing. Upload, overwrite, delete, move, and rename are disabled. Beta 5 reuses directory metadata to speed up repeat browsing. Performance varies by phone and folder.
+All three modes mount Android storage read-only. Downloads were verified by SHA-256 in acceptance testing. Upload, overwrite, delete, move, and rename are disabled. Folder creation and edits are also disabled. Keep originals and use Download a Verified Copy for important files. Interrupted Finder streams above 16 MiB may be incomplete.
 
 1. On an Apple silicon Mac running macOS 26 or later, verify the ZIP against the SHA-256 checksum above.
-2. Eject the previous mount and quit the older Mountora. Expand the ZIP, move **Mountora Folder Preview.app** to Applications or `~/Applications`, then open it there or via Spotlight.
+2. Eject the previous mount and quit the older Mountora. Expand the ZIP, move **Mountora Read Only 45.app** to Applications or `~/Applications`, then open it there or via Spotlight.
 3. The app is ad hoc signed and unnotarized. If macOS blocks it because the developer cannot be verified, follow the [app-specific Open Anyway instructions from Apple](https://support.apple.com/en-us/102445#openanyway) after verifying the download.
 
-Install Beta 5 separately alongside earlier versions and keep their preferences and rollback data. Automatic upgrades to Beta 5 have not been verified. Run one Mountora version at a time.
+Install Beta 9 separately alongside earlier versions and keep their preferences and rollback data. Updates are manual. Run one Mountora version at a time.
 
 ## Beta 8 Finder reliability preview · 0.2.9 build 34
 
-Beta 8 improves Standard MTP startup diagnostics, Finder eject after USB disconnect, and interrupted-copy reporting. Finder deletion, move, and rename on Android are disabled. Beta 5 remains the recommended read-only download.
+Beta 8 improves Standard MTP startup diagnostics, Finder eject after USB disconnect, and interrupted-copy reporting. Finder deletion, move, and rename on Android are disabled. Beta 9 remains the recommended read-only download.
 
 [Beta 8 prerelease](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.8) · [Installation](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.8/INSTALLATION.md) · [Source and build instructions](BUILD.md#beta-8--standalone-file-management-preview)
 
 ## Beta 7 experimental file management · 0.2.9 build 33
 
-**Beta 5 remains recommended for daily read-only use.** The separate preview starts read-only. Advanced and Hybrid support opt-in ADB uploads for disposable, nonempty .bin files up to 8 MiB. Standard native MTP uploads are disabled. Interruptions may leave incomplete files. Every deletion requires separate confirmation and authorized ADB. Deletion is permanent and a same-path replacement can race the final check. The app is ad hoc signed and unnotarized. Independent second-Mac installation remains pending.
+**Beta 9 remains recommended for daily read-only use.** The separate preview starts read-only. Advanced and Hybrid support opt-in ADB uploads for disposable, nonempty .bin files up to 8 MiB. Standard native MTP uploads are disabled. Interruptions may leave incomplete files. Every deletion requires separate confirmation and authorized ADB. Deletion is permanent and a same-path replacement can race the final check. The app is ad hoc signed and unnotarized. Independent second-Mac installation remains pending.
 
 [Beta 7 prerelease](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.7) · [Install and set up the versioned helper](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.7/INSTALLATION.md) · [Frozen Beta 7 source](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.7)
 
@@ -57,7 +59,7 @@ Beta 8 improves Standard MTP startup diagnostics, Finder eject after USB disconn
 
 [Beta 6 prerelease and downloads](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.6) · Apple silicon · macOS 26 or later · Unnotarized
 
-**Beta 5 remains the recommended read-only download.** Beta 6 starts read-only and offers a separate opt-in session for deletion of disposable files. Each file requires its own confirmation and authorized USB ADB. Deletion is permanent, with no undo, and a same-path replacement can still race the final check. Uploads and other write operations are disabled. Independent second-Mac installation testing is pending.
+**Beta 9 remains the recommended read-only download.** Beta 6 starts read-only and offers a separate opt-in session for deletion of disposable files. Each file requires its own confirmation and authorized USB ADB. Deletion is permanent, with no undo, and a same-path replacement can still race the final check. Uploads and other write operations are disabled. Independent second-Mac installation testing is pending.
 
 ## Historical Beta 4 · 0.2.9 build 12
 

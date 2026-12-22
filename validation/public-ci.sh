@@ -37,3 +37,22 @@ python3 -B "$finder/write-beta-info.py" "$scratch/Beta8.plist" \
 test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$scratch/Beta8.plist")" = 0.2.9
 test "$(/usr/bin/plutil -extract CFBundleVersion raw "$scratch/Beta8.plist")" = 34
 sh validation/test-mountora-updater.sh
+
+# Check the frozen release independently of the development tree.
+(
+  cd releases/beta9/source
+  shasum -a 256 -c ../SHA256SUMS
+  # Hosted runners lack the reviewed runtime. Compile the actual read-only
+  # targets offline without packaging a substitute Python framework.
+  sh macos/MTPProbe/WriteCandidate/build-personal.sh "$scratch/beta9-agent" -D PERSONAL_READ_ONLY
+  test "$("$scratch/beta9-agent" --mode-check)" = downloads-only
+  /usr/bin/swiftc -parse-as-library -D PERSONAL_USE -D MOUNTORA_UPDATER \
+    -D MOUNTORA_INSTALL_INTERLOCK -D PERSONAL_READ_ONLY -D BUNDLED_PYTHON \
+    "$finder/FinderBeta.swift" "$finder/FinderBetaStatus.swift" "$finder/FinderStopObserver.swift" \
+    "$finder/PersonalAttachment.swift" "$finder/MountoraUpdater.swift" \
+    "$installer/Installation.swift" "$installer/MountoraLauncher.swift" "$installer/UpdateActivation.swift" \
+    macos/MTPProbe/Sources/MTPProbeLib/USBTargetSelection.swift macos/MTPProbe/Sources/MTPProbeLib/FinderUSBLease.swift \
+    -framework NetFS -o "$scratch/beta9-app"
+  python3 -B "$finder/write-beta-info.py" "$scratch/Beta9.plist" --personal --downloads
+  test "$(plutil -extract USBBackendKind raw "$scratch/Beta9.plist")" = downloads-only
+)
