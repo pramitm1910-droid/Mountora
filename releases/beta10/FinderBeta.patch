@@ -1,0 +1,66 @@
+diff --git a/macos/MacdroidBridgeApp/FinderBeta/FinderBeta.swift b/macos/MacdroidBridgeApp/FinderBeta/FinderBeta.swift
+index 8066d8e..5c4b29b 100644
+--- a/macos/MacdroidBridgeApp/FinderBeta/FinderBeta.swift
++++ b/macos/MacdroidBridgeApp/FinderBeta/FinderBeta.swift
+@@ -625,13 +625,21 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
+         #endif
+         #endif
+         openItem = add("Open in Finder", #selector(openFinder), to: menu)
++        #if PERSONAL_READ_ONLY
++        let verificationMenu = NSMenu(title: "Verification & Recovery")
++        verificationMenu.autoenablesItems = false
++        #else
++        let verificationMenu = menu
++        #endif
+         if Self.personal {
+             downloadWarning.isHidden = true
+             menu.addItem(downloadWarning)
++            #if !PERSONAL_READ_ONLY
+             menu.addItem(NSMenuItem(title: "Files over 16 MiB stream directly · Verify saved copies",
+                                    action: nil, keyEquivalent: ""))
+-            verifiedDownloadItem = add("Download a Verified Copy…", #selector(downloadVerifiedCopy), to: menu)
+-            _ = add("Verify Saved Finder Copy…", #selector(verifySavedFinderCopy), to: menu)
++            #endif
++            verifiedDownloadItem = add("Download a Verified Copy…", #selector(downloadVerifiedCopy), to: verificationMenu)
++            _ = add("Verify Saved Finder Copy…", #selector(verifySavedFinderCopy), to: verificationMenu)
+         }
+         ejectItem = add("Eject", #selector(eject), to: menu)
+         deferredEjectItem = add("Eject When Idle", #selector(toggleDeferredEject), to: menu)
+@@ -658,9 +666,15 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
+         #endif
+         #endif
+         #if PERSONAL_USE
+-        _ = add("Export Retained MTP Copy…", #selector(exportRetainedCopy), to: menu)
++        _ = add("Export Retained MTP Copy…", #selector(exportRetainedCopy), to: verificationMenu)
++        #endif
++        recoveryItem = add("Recovery Steps", #selector(showRecovery), to: verificationMenu)
++        #if PERSONAL_READ_ONLY
++        _ = add("Download Help…", #selector(downloadHelp), to: verificationMenu)
++        let verificationItem = NSMenuItem(title: verificationMenu.title, action: nil, keyEquivalent: "")
++        verificationItem.submenu = verificationMenu
++        menu.addItem(verificationItem)
+         #endif
+-        recoveryItem = add("Recovery Steps", #selector(showRecovery), to: menu)
+         #if MOUNTORA_RENAME_TRIAL
+         renameRecoveryItem = add("Inspect Android Rename or Move…", #selector(showRenameRecovery), to: menu)
+         #endif
+@@ -755,12 +769,18 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
+ 
+         Hybrid · Connect as in Standard. Authorized ADB can assist eligible reads. Finder still works over MTP when ADB is unavailable.
+ 
+-        \(scope) Cancel Finder copies in Finder. Mountora stages files up to 16 MiB before sending them to Finder. Larger files stream directly. A larger copy may appear complete after a connection failure even if the saved bytes are incomplete or incorrect. Use Verify Saved Finder Copy to compare a local file with the last complete single-response download. For automatic verification of a file or folder, use Download a Verified Copy. Keep the Android original until verification succeeds.
++        \(scope) For large Finder copies and download verification, see Verification & Recovery → Download Help.
+ 
+         Hardware qualification covers Samsung Galaxy S24 FE (SM-S721B) and the development Apple silicon Mac. Other devices and Macs remain unqualified. Android shared storage writes remain unqualified. Use a local edit copy.
+         """)
+     }
+ 
++    @objc private func downloadHelp() {
++        notice("""
++        Cancel Finder copies in Finder. Mountora stages files up to 16 MiB before sending them to Finder. Larger files stream directly. A larger copy may appear complete after a connection failure even if the saved bytes are incomplete or incorrect. Use Verify Saved Finder Copy to compare a local file with the last complete single-response download. For automatic verification of a file or folder, use Download a Verified Copy. Keep the Android original until verification succeeds.
++        """)
++    }
++
+     @objc private func configureADB() {
+         guard modeSwitchAllowed else {
+             notice("Finish the current transfer and eject before choosing ADB.")
