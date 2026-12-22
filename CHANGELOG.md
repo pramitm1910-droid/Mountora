@@ -1,8 +1,14 @@
 # Mountora changelog
 
-[Download the recommended read-only Beta 5](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.5). Stable is unavailable. Earlier builds are historical records. The build 3 installer was withdrawn.
+[Download the recommended read-only Beta 9](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.9). Stable is unavailable. Earlier builds are historical records. The build 3 installer was withdrawn.
 
 Mountora began as MacdroidBridge. The milestones below summarize checkpoints backed by repository or archive records. Source dates refer to commits. Package dates refer to retained archives. Public release times come from GitHub and are given in UTC. A version number by itself does not establish a public release.
+
+## Beta 9 · 0.2.9 build 45
+
+[**Download Beta 9 DMG**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/Mountora-Beta9-0.2.9-45-arm64.dmg) · [Original ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/Mountora-Beta9-0.2.9-45-arm64.zip) · [SHA-256 checksums](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/SHA256SUMS-Beta9.txt) · [Installation guide](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/INSTALLATION-Beta9.md)
+
+Read-only in every mode. The DMG enables Hardened Runtime for the Mac app, USB agent and DAV parser. Bundled Python retains its original ad hoc signing. Both packages are unnotarized. See [test scope](BETA-9.md).
 
 ## Public builds and source
 
