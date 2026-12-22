@@ -332,8 +332,8 @@ div.finder-file .file-print { margin-bottom:.6rem; touch-action:auto; }
   .menubar { gap:.3rem; padding-inline:.7rem; }
 }
 .release-preview { border:0; border-radius:0; padding:clamp(22px,4vw,60px) 0; }
-#beta-5-preview { padding-inline:clamp(22px,4vw,60px); }
-#beta-5-preview .technical { color:#943122; margin:0 0 1rem; }
+#beta-9-preview { padding-inline:clamp(22px,4vw,60px); }
+#beta-9-preview .technical { color:#943122; margin:0 0 1rem; }
 article.release-preview {
   background:transparent; color:inherit; --text:#f6f2eb; --muted:#c6c6c8;
   --accent:#ff927b; --surface:#414144; --line:#888; --accent-hover:#ff927b; --on-accent:#17181b;
