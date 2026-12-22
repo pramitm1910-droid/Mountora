@@ -22,10 +22,11 @@ let device = "Android", folder = "DCIM", selected = null;
 let dragging = false;
 
 function selectFile(item) {
+  if (device !== "Android") return;
   selected = item.dataset.filename;
   for (const file of files.children) file.setAttribute("aria-pressed", String(file === item));
   for (const button of locations) button.classList.toggle("copy-target", button.dataset.location !== device);
-  feedback.textContent = device === "Android" ? "Choose My Mac to copy to Pictures." : "Choose Android to copy to DCIM.";
+  feedback.textContent = "Choose My Mac to copy to Pictures.";
 }
 
 function navigate(target, path = "", arrival = "") {
@@ -37,8 +38,8 @@ function navigate(target, path = "", arrival = "") {
 }
 
 function copyTo(target) {
-  if (!selected || target === device) return false;
-  const destination = target === "Mac" ? "Pictures" : "DCIM";
+  if (!selected || device !== "Android" || target !== "Mac") return false;
+  const destination = "Pictures";
   const entries = library[target][destination];
   let name = selected, suffix = 1;
   while (entries.includes(name)) name = selected.replace(/\.jpg$/, " copy " + suffix++ + ".jpg");
@@ -72,11 +73,12 @@ function renderFinder(arrival = "") {
     button.setAttribute("aria-current", button.dataset.location === device ? "location" : "false");
     button.classList.remove("copy-target", "over-target");
   }
-  feedback.textContent = folder ? (device === "Android" ? "Drag a photo onto My Mac, or select it and choose My Mac." : "Drag a photo onto Android, or select it and choose Android.") : "";
+  feedback.textContent = folder ? (device === "Android" ? "Drag a photo onto My Mac, or select it and choose My Mac." : "View your copies here. Android is read-only.") : "";
   files.replaceChildren();
   for (const name of folder ? library[device][folder] : Object.keys(library[device])) {
-    const item = document.createElement("button");
-    item.type = "button";
+    const preview = Boolean(folder) && device === "Mac";
+    const item = document.createElement(preview ? "div" : "button");
+    if (!preview) item.type = "button";
     item.textContent = name;
     files.append(item);
     if (!folder) {
@@ -86,18 +88,21 @@ function renderFinder(arrival = "") {
     }
     item.className = "finder-file";
     item.dataset.filename = name;
-    item.draggable = true;
-    item.setAttribute("aria-pressed", "false");
+    item.draggable = !preview;
     const thumb = document.createElement("img");
     thumb.className = "file-print";
     thumb.src = "assets/" + photos[name];
     thumb.alt = "";
     thumb.draggable = false;
     item.prepend(thumb);
-    item.addEventListener("click", event => {
-      selectFile(item);
-      if (event.detail === 0) locations.find(button => button.dataset.location !== device).focus({preventScroll:true});
-    });
+    if (preview) item.tabIndex = -1;
+    else {
+      item.setAttribute("aria-pressed", "false");
+      item.addEventListener("click", event => {
+        selectFile(item);
+        if (event.detail === 0) locations.find(button => button.dataset.location === "Mac").focus();
+      });
+    }
     if (name === arrival) {
       item.classList.add("just-copied");
       item.focus({preventScroll:true});
@@ -110,7 +115,7 @@ function renderFinder(arrival = "") {
 back.addEventListener("click", () => { navigate(device); files.firstElementChild?.focus({preventScroll:true}); });
 files.addEventListener("dragstart", event => {
   const item = event.target.closest(".finder-file");
-  if (!item) return;
+  if (!item || device !== "Android") return;
   dragging = true;
   selectFile(item);
   event.dataTransfer.setData("text/plain", selected);
@@ -124,7 +129,7 @@ files.addEventListener("dragend", () => {
 // Only the print captures a touch drag. Swiping elsewhere still scrolls the file list.
 let touch = null;
 files.addEventListener("pointerdown", event => {
-  if (event.pointerType !== "touch" || !event.isPrimary || !event.target.matches(".file-print")) return;
+  if (device !== "Android" || event.pointerType !== "touch" || !event.isPrimary || !event.target.matches(".file-print")) return;
   touch = {id:event.pointerId, item:event.target.closest("button"), x:event.clientX, y:event.clientY};
   event.target.setPointerCapture(event.pointerId);
 });

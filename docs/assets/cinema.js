@@ -7,19 +7,12 @@
   const type = stage.querySelector(".hero-type");
   const caption = stage.querySelector(".cable-caption");
   const finder = stage.querySelector(".finder-desktop");
+  const screenEntry = stage.querySelector(".screen-entry");
   const explore = stage.querySelector(".open-finder");
   const headerEntry = document.querySelector(".try-finder");
-  const scrollCue = stage.querySelector(".scroll-cue");
   let entry = explore;
   const exit = finder.querySelector(".disconnect");
-  const route = document.querySelector("#usb-route");
-  const routeTrack = route.closest(".route-track");
-  const destination = document.querySelector(".route-destination");
-  const routeLength = route.getTotalLength();
-  const routeMarker = document.querySelector(".route-marker");
-  const routeArrow = routeMarker.querySelector(".route-arrow");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  let lastTransferProgress;
   const staticView = matchMedia("(prefers-reduced-motion: reduce), (max-height:639px)");
   // Inner glass corners in the 1536 × 1024 studio image, clockwise from top left.
   const screen = [[401/1536,71/1024], [1217/1536,65/1024], [1238/1536,551/1024], [432/1536,605/1024]];
@@ -37,6 +30,7 @@
   let frame = 0;
   let manual = false;
   let geometry;
+  let lastProgress;
 
   function measure() {
     // Read layout coordinates before applying the camera transform.
@@ -49,22 +43,29 @@
   }
 
   function paint(p) {
+    if (p === lastProgress) return;
+    lastProgress = p;
     const g = geometry;
-    const dark = ramp(p, .05, .48);
+    const dark = ramp(p, .44, .78);
     const copy = 1 - ramp(p, .045, .23);
     stage.style.setProperty("--graphite", dark);
     type.style.opacity = copy;
     type.inert = copy < .15;
     stage.style.setProperty("--trace", .06 - ramp(p,.14,.56) * 1.06);
     stage.style.setProperty("--glint", ramp(p,.13,.22) * (1-ramp(p,.53,.59)));
-    caption.style.opacity = ramp(p,.38,.47) * (1-ramp(p,.55,.67));
-    const along = ramp(p,.13,.48);
-    const aim = ramp(p,.34,.69);
-    const push = ramp(p,.46,.95);
+    caption.style.opacity = ramp(p,.23,.32) * (1-ramp(p,.48,.56));
+    const along = ramp(p,.06,.40);
+    const aim = ramp(p,.45,.83);
+    const push = ramp(p,.58,.95);
     const cover = Math.max(g.width / (glassWidth*g.w), g.height / (glassHeight*g.h));
-    const scale = mix(1 + .12*along, cover*1.12, push);
-    const tx = mix(-.046*g.w*along, g.width*.5 - g.x - g.w*glassX*scale, aim);
-    const ty = mix(-.05*g.h*along, g.height*.5 - g.y - g.h*glassY*scale, aim);
+    // Track the two plugs, then pass through the laptop display.
+    const portrait = g.width <= 760;
+    const scale = mix(1 + (portrait ? 1.08 : 1.48)*along, cover*1.12, push);
+    const cableX = g.width*(portrait ? .47 : .62) - g.x - g.w*.255*scale;
+    const cableY = g.height*(portrait ? .39 : .52) - g.y - g.h*.81*scale;
+    const tx = mix(cableX*along, g.width*.5 - g.x - g.w*glassX*scale, aim);
+    const ty = mix(cableY*along, g.height*.5 - g.y - g.h*glassY*scale, aim);
+    stage.style.setProperty("--travel", along);
     art.style.transform = `translate(${tx}px,${ty}px) scale(${scale})`;
 
     // Give the window a margin inside the glass while the camera is still outside it.
@@ -80,12 +81,17 @@
       const [x,y] = [0,1].map(axis => mix(mix(screen[0][axis],screen[1][axis],u),mix(screen[3][axis],screen[2][axis],u),v));
       return [mix(g.x+tx+x*g.w*scale,final[i][0],settle),mix(g.y+ty+y*g.h*scale,final[i][1],settle)];
     });
-    finder.style.transform = projectScreen(corners, g.fw, g.fh);
-    finder.style.opacity = ramp(p,.50,.60);
-    finder.style.visibility = p <= .50 ? "hidden" : "visible";
+    // Reflow once as the window separates from the laptop on portrait displays.
+    const landscape = p < .67 && g.fw < 1.45*g.fh;
+    stage.classList.toggle("on-glass", landscape);
+    const projection = landscape
+      ? projectScreen(corners, 920, 530)
+      : projectScreen(corners, g.fw, g.fh);
+    finder.style.transform = screenEntry.style.transform = projection;
     const interactive = p >= .95;
-    if (!interactive && finder.contains(document.activeElement)) explore.focus({preventScroll:true});
+    if (!interactive && finder.contains(document.activeElement)) headerEntry.focus({preventScroll:true});
     finder.inert = !interactive;
+    screenEntry.hidden = interactive;
   }
 
   function projectScreen([[x0,y0],[x1,y1],[x2,y2],[x3,y3]], width, height) {
@@ -97,27 +103,8 @@
     return `matrix3d(${(x1-x0+u*x1)/width},${(y1-y0+u*y1)/width},0,${u/width},${(x3-x0+v*x3)/height},${(y3-y0+v*y3)/height},0,${v/height},0,0,1,0,${x0},${y0},0,1)`;
   }
 
-  function renderTransfer() {
-    const box = route.ownerSVGElement.getBoundingClientRect();
-    const center = box.top + box.height / 2;
-    const progress = reducedMotion.matches ? 1 : clamp((innerHeight * .79 - center) / (innerHeight * .49));
-    if (progress === lastTransferProgress) return;
-    lastTransferProgress = progress;
-    destination.classList.toggle("is-arrived", progress === 1);
-    const distance = progress * routeLength;
-    const point = route.getPointAtLength(distance);
-    const before = route.getPointAtLength(Math.max(0, distance - 1));
-    const after = route.getPointAtLength(Math.min(routeLength, distance + 1));
-    const angle = Math.atan2(after.y - before.y, after.x - before.x) * 180 / Math.PI;
-    const viewBox = route.ownerSVGElement.viewBox.baseVal;
-    routeTrack.style.setProperty("--route-x", ((point.x - viewBox.x) / viewBox.width * 100) + "%");
-    routeArrow.setAttribute("transform", `rotate(${angle})`);
-    routeMarker.setAttribute("transform", `translate(${point.x} ${point.y})`);
-  }
-
   function render() {
     frame = 0;
-    renderTransfer();
     if (staticView.matches) return;
     const box = journey.getBoundingClientRect();
     paint(clamp(-box.top / Math.max(1,box.height-geometry.height)));
@@ -126,9 +113,7 @@
   function showFinder(open) {
     if (staticView.matches) {
       manual = open;
-      journey.classList.toggle("manual-open", open);
-      finder.hidden = !open;
-      type.inert = open;
+      configure();
     } else {
       const top = scrollY + journey.getBoundingClientRect().top;
       window.scrollTo({top:open ? top+(journey.offsetHeight-stage.offsetHeight)*.96 : top, behavior:"instant"});
@@ -136,7 +121,8 @@
     }
     if (staticView.matches && open) stage.scrollIntoView({block:"start",behavior:"instant"});
     if (open) {
-      finder.querySelector(".finder-files button")?.focus({preventScroll:true});
+      const first = finder.querySelector(".finder-files button");
+      (first || exit).focus({preventScroll:true});
     } else {
       entry.focus();
     }
@@ -148,23 +134,29 @@
       showFinder(true);
     });
   }
+  screenEntry.addEventListener("click", () => explore.click());
+  finder.addEventListener("keydown", event => {
+    if (event.key === "Escape") showFinder(false);
+  });
   exit.addEventListener("click", () => showFinder(false));
   function configure() {
+    stage.classList.remove("on-glass");
+    lastProgress = undefined;
     journey.classList.toggle("tracking", !staticView.matches);
     manual = manual && staticView.matches;
     journey.classList.toggle("manual-open", manual);
     for (const el of [art,type,stage,caption,finder]) el.removeAttribute("style");
     caption.hidden = staticView.matches;
-    scrollCue.hidden = staticView.matches;
-    finder.hidden = staticView.matches && !manual;
+    finder.hidden = false;
+    screenEntry.hidden = manual;
     finder.inert = false;
     type.inert = manual;
-    if (!staticView.matches) measure();
+    if (!manual) measure();
+    if (staticView.matches && !manual) paint(0);
     render();
   }
   window.addEventListener("scroll",schedule,{passive:true});
   window.addEventListener("resize",configure);
   staticView.addEventListener("change",configure);
-  reducedMotion.addEventListener("change",renderTransfer);
   configure();
 })();

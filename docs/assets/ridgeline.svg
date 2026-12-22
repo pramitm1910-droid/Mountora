@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 760" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="haze" x2="0" y2="1">
+      <stop stop-color="#101227"/><stop offset=".36" stop-color="#574a77"/>
+      <stop offset=".57" stop-color="#d06b63"/><stop offset=".68" stop-color="#ffbf88"/>
+      <stop offset="1" stop-color="#281835"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffefae"/><stop offset=".3" stop-color="#ffb36f" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#ff8760" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="range" x2="0" y2="1">
+      <stop stop-color="#342444"/><stop offset="1" stop-color="#ba6969"/>
+    </linearGradient>
+    <linearGradient id="rock" x2=".25" y2="1">
+      <stop stop-color="#131730"/><stop offset="1" stop-color="#5e4863"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#haze)" d="M0 0H1600V760H0z"/>
+  <ellipse cx="615" cy="422" rx="468" ry="340" fill="url(#glow)"/>
+  <circle cx="615" cy="422" r="85" fill="#ffdfac"/>
+  <g fill="#ffd0aa" opacity=".38">
+    <path d="M100 370l257-12 61 5 82-2 62 7zm560 12 260-8-86 7zm-210 20 119-5 153 6zm300-76 174-8 280 7z"/>
+    <path d="M1043 387l165-17 222 6zm-695-70 99-2 127 7z"/>
+  </g>
+  <path fill="url(#range)" d="M0 238l96 29 35 39 68 20 54 54 17-7 101 51 70 11 63 32 48-7 64 34 116-54 39-4 72-52 27 9 54-38 46-1 94-90 21 11 43-18 40 32 76-83 49 19 47-19 100 63 160-140v631H0z"/>
+  <path fill="#ef9879" opacity=".6" d="M843 384l27 9 54-38 46-1 94-90-55 77-22 6-30 28-34-8-51 42zm281-127 44 32 76-83-49 79-30 23z"/>
+  <path fill="url(#rock)" d="M0 221l130 47 30 40 55 16 11 31 36 2 80 65 34 5 14 22 38 8 96 60 144 59 128-37 119-64 105-17 44-23 24 2 75-52 62-8 102-93 54-5 92-88 127-22v591H0z"/>
+  <path fill="#db7a69" opacity=".48" d="M160 308l55 16 11 31 36 2 80 65-67-33-26-18-42-6zm928 129 75-52 62-8 102-93-68 89-54 23-30-2z"/>
+  <path fill="#17172f" d="M0 337l104 12 98 64 73 15 106 71 80 35 246 91 381-65 156-73 111-22 95-97 150-32v424H0z"/>
+</svg>
