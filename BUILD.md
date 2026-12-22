@@ -1,5 +1,19 @@
 # Building Mountora
 
+## Beta 9 · Recommended read-only build 45
+
+[The source snapshot](releases/beta9/source) contains the first-party build inputs from revision `9cfa8ebcc31b77612c6798fe20e247ef8f9ec431`. The versioned directory keeps those inputs separate from ongoing development under `macos/`. The release tag predates the source import. See [release provenance](BETA-9.md).
+
+Use Apple silicon, macOS 26+, Swift command line tools and a trusted, pre-staged CPython runtime matching the release. If you already have a verified Beta 9 app, its runtime is under Contents/Resources/PythonRuntime. The runtime executes during the build. Reserved icons are optional and their hashes are in [branding](branding/).
+
+```sh
+sh releases/beta9/build.sh "$HOME/Mountora-build45" "/Applications/Mountora Read Only 45.app/Contents/Resources/PythonRuntime"
+```
+
+Choose a new output directory. The script verifies the input hashes, clears inherited trial flags, builds the downloads-only configuration, stamps the release metadata and checks the ad hoc signature, agent mode and manual updater. The app is under payload. The wrapper reconstructs the release steps and is separate from the original inputs. Compiler, runtime, artwork and signing differences may change file hashes. No phone is needed.
+
+## Historical Beta 8 build
+
 The standalone preview builds as **Beta 8, app version 0.2.9 build 34**. The [Beta 8 tag](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.8) pins its source. The [Beta 7 source tag](https://github.com/pramitm1910-droid/Mountora/tree/v0.1.0-beta.7) identifies the historical snapshot recorded in `REVISION`. See [CHANGELOG.md](CHANGELOG.md) for earlier builds.
 
 ## Local checks

@@ -37,3 +37,15 @@ python3 -B "$finder/write-beta-info.py" "$scratch/Beta8.plist" \
 test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$scratch/Beta8.plist")" = 0.2.9
 test "$(/usr/bin/plutil -extract CFBundleVersion raw "$scratch/Beta8.plist")" = 34
 sh validation/test-mountora-updater.sh
+
+# Check the frozen release independently of the development tree.
+(
+  cd releases/beta9/source
+  shasum -a 256 -c ../SHA256SUMS
+  mkdir "$scratch/beta9"
+  env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    sh macos/MacdroidBridgeApp/FinderBeta/build-personal.sh "$scratch/beta9" downloads
+  app="$scratch/beta9/payload/Mountora Downloads.app"
+  test "$(plutil -extract USBBackendKind raw "$app/Contents/Info.plist")" = downloads-only
+  test "$("$app/Contents/Resources/MacdroidBridgePersonalAgent" --mode-check)" = downloads-only
+)

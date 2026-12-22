@@ -10,7 +10,7 @@ Android uploads, overwrites, edits, folder creation, rename, move and delete are
 
 **Installation** — Ad hoc signed, unnotarized, manual updates only. Independent clean-Mac testing pending. Check SHA256SUMS before opening and follow INSTALLATION.md. Keep originals. Interrupted Finder streams above 16 MiB may leave incomplete copies.
 
-**Provenance** — The public tag records release metadata on top of 6205acb. The binary came from a separate local source revision 9cfa8ebcc31b77612c6798fe20e247ef8f9ec431, downloads-only configuration. The public tag does not reproduce that source tree.
+**Provenance** — The public tag records release metadata on top of 6205acb. The binary came from a separate local source revision 9cfa8ebcc31b77612c6798fe20e247ef8f9ec431, downloads-only configuration. The original tag predates the [build 45 source import](releases/beta9/source) on main. See [build instructions](BUILD.md) and [input hashes](releases/beta9/SHA256SUMS).
 
 ```
 7e318f4712465065ec3780fa5f17681d6c718d819877c4d717ee64ee0e917414  MacdroidBridgeBeta
