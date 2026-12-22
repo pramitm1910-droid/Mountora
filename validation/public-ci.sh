@@ -42,10 +42,17 @@ sh validation/test-mountora-updater.sh
 (
   cd releases/beta9/source
   shasum -a 256 -c ../SHA256SUMS
-  mkdir "$scratch/beta9"
-  env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-    sh macos/MacdroidBridgeApp/FinderBeta/build-personal.sh "$scratch/beta9" downloads
-  app="$scratch/beta9/payload/Mountora Downloads.app"
-  test "$(plutil -extract USBBackendKind raw "$app/Contents/Info.plist")" = downloads-only
-  test "$("$app/Contents/Resources/MacdroidBridgePersonalAgent" --mode-check)" = downloads-only
+  # Hosted runners lack the reviewed runtime. Compile the actual read-only
+  # targets offline without packaging a substitute Python framework.
+  sh macos/MTPProbe/WriteCandidate/build-personal.sh "$scratch/beta9-agent" -D PERSONAL_READ_ONLY
+  test "$("$scratch/beta9-agent" --mode-check)" = downloads-only
+  /usr/bin/swiftc -parse-as-library -D PERSONAL_USE -D MOUNTORA_UPDATER \
+    -D MOUNTORA_INSTALL_INTERLOCK -D PERSONAL_READ_ONLY -D BUNDLED_PYTHON \
+    "$finder/FinderBeta.swift" "$finder/FinderBetaStatus.swift" "$finder/FinderStopObserver.swift" \
+    "$finder/PersonalAttachment.swift" "$finder/MountoraUpdater.swift" \
+    "$installer/Installation.swift" "$installer/MountoraLauncher.swift" "$installer/UpdateActivation.swift" \
+    macos/MTPProbe/Sources/MTPProbeLib/USBTargetSelection.swift macos/MTPProbe/Sources/MTPProbeLib/FinderUSBLease.swift \
+    -framework NetFS -o "$scratch/beta9-app"
+  python3 -B "$finder/write-beta-info.py" "$scratch/Beta9.plist" --personal --downloads
+  test "$(plutil -extract USBBackendKind raw "$scratch/Beta9.plist")" = downloads-only
 )
