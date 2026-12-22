@@ -14,7 +14,9 @@ Browse Android storage in Finder over USB. Beta 9 mounts compatible phones **rea
 
 ## Download Beta 9 · 0.2.9 build 45
 
-[**Download Beta 9 for Apple silicon**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/Mountora-Beta9-0.2.9-45-arm64.zip) · [SHA-256 checksum](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/SHA256SUMS) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.9)
+[**Download Beta 9 DMG**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/Mountora-Beta9-0.2.9-45-arm64.dmg) · [Original ZIP](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/Mountora-Beta9-0.2.9-45-arm64.zip) · [SHA-256 checksums](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/SHA256SUMS-Beta9.txt) · [Installation guide](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.9/INSTALLATION-Beta9.md) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.9)
+
+The DMG enables Hardened Runtime for the Mac app, USB agent and DAV parser. Bundled Python retains its original ad hoc signing. Both packages are unnotarized.
 
 **Public preview — independent clean-Mac installation testing pending. Unnotarized.**
 
@@ -38,7 +40,7 @@ Browse Android storage in Finder over USB. Beta 9 mounts compatible phones **rea
 All three modes mount Android storage read-only. Downloads were verified by SHA-256 in acceptance testing. Upload, overwrite, delete, move, and rename are disabled. Folder creation and edits are also disabled. Keep originals and use Download a Verified Copy for important files. Interrupted Finder streams above 16 MiB may be incomplete.
 
 1. On an Apple silicon Mac running macOS 26 or later, verify the ZIP against the SHA-256 checksum above.
-2. Eject the previous mount and quit the older Mountora. Expand the ZIP, move **Mountora Read Only 45.app** to Applications or `~/Applications`, then open it there or via Spotlight.
+2. Eject the previous mount and quit the older Mountora. Open the DMG or expand the ZIP. Move **Mountora Read Only 45.app** to Applications or `~/Applications`. Eject the disk image if used and open the installed app.
 3. The app is ad hoc signed and unnotarized. If macOS blocks it because the developer cannot be verified, follow the [app-specific Open Anyway instructions from Apple](https://support.apple.com/en-us/102445#openanyway) after verifying the download.
 
 Install Beta 9 separately alongside earlier versions and keep their preferences and rollback data. Updates are manual. Run one Mountora version at a time.
