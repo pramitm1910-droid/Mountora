@@ -43,6 +43,25 @@ enum PersonalUSBMain {
     }
 
     private static func run(_ args: [String]) throws {
+        // Local recovery must exit before any USB lease, discovery or session.
+        if args.first == "--export-retained" {
+            guard args.count == 5 else { exit(64) }
+            let version: RetainedCopyExport.Version
+            switch args[2] {
+            case "original": version = .original
+            case "proposed": version = .proposed
+            case "quarantined": version = .quarantined
+            default: exit(64)
+            }
+            do {
+                try RetainedCopyExport.exportLocal(from: URL(fileURLWithPath: args[1], isDirectory: true),
+                    version: version, to: URL(fileURLWithPath: args[3], isDirectory: true), name: args[4])
+            } catch RetainedCopyExport.Failure.conflict { exit(65) }
+            catch RetainedCopyExport.Failure.busy { exit(66) }
+            catch { exit(67) }
+            return
+        }
+
         if args == ["--offline-check"] {
             #if PERSONAL_AGENT_TEST
             print("Mock USB test executable")

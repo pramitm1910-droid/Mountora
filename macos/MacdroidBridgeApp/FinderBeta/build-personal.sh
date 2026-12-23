@@ -29,6 +29,9 @@ if [ "$delete_trial" = 1 ]; then app="$output/payload/Mountora Finder Publicatio
 if [ "$mtp_trial" = 1 ]; then app="$output/payload/Mountora Private File Management Preview 31.app"; fi
 if [ "$file_preview" = 1 ]; then app="$output/payload/Mountora File Management Preview.app"; fi
 resources="$app/Contents/Resources"
+sign_options=
+if [ "$mode" = downloads ] && [ "$delete_trial" = 0 ]; then sign_options=--options=runtime; fi
+
 mkdir "$output/payload"
 mkdir -p "$app/Contents/MacOS" "$resources"
 for asset in Mountora.icns MenuBarTemplate.png; do
@@ -41,7 +44,7 @@ if [ -n "${MOUNTORA_UPDATE_PUBLIC_KEY:-}" ]; then
     cp "$MOUNTORA_UPDATE_PUBLIC_KEY" "$resources/MountoraUpdatePublicKey"
 fi
 python3 -B "$source/../scripts/build-legal-pages.py" "$resources/Legal"
-for name in beta_session_state directory_spool finder_personal_service finder_ordinary_streaming finder_write_dav native_mock_dav synthetic_streaming_dav synthetic_write_dav synthetic_writes webdav; do
+for name in download_staging verified_download verified_export beta_session_state directory_spool finder_personal_service finder_ordinary_streaming finder_write_dav native_mock_dav synthetic_streaming_dav synthetic_write_dav synthetic_writes webdav; do
     cp "$source/WebDAVPrototype/$name.py" "$resources/"
 done
 set --
@@ -55,7 +58,7 @@ elif [ "$mode" = downloads ] || [ "$mode" = beta4 ]; then
 fi
 if [ "$mtp_trial" = 1 ]; then set -- "$@" -D MOUNTORA_MTP_UPLOAD_TRIAL; fi
 sh "$source/MTPProbe/WriteCandidate/build-personal.sh" "$resources/MacdroidBridgePersonalAgent" "$@"
-/usr/bin/codesign --force --sign - --timestamp=none "$resources/MacdroidBridgePersonalAgent"
+/usr/bin/codesign --force --sign - --timestamp=none ${sign_options:+"$sign_options"} "$resources/MacdroidBridgePersonalAgent"
 "$resources/MacdroidBridgePersonalAgent" --offline-check
 if [ "$mode" = mock ]; then
     "$resources/MacdroidBridgePersonalAgent" --verify-open-session
@@ -63,7 +66,7 @@ if [ "$mode" = mock ]; then
 fi
 /usr/bin/swiftc -target arm64-apple-macosx26.0 -O -parse-as-library \
     "$source/MacdroidBridgeApp/FinderBeta/DAVRequestXML.swift" -o "$resources/MacdroidBridgeDAVRequestXML"
-/usr/bin/codesign --force --sign - --timestamp=none "$resources/MacdroidBridgeDAVRequestXML"
+/usr/bin/codesign --force --sign - --timestamp=none ${sign_options:+"$sign_options"} "$resources/MacdroidBridgeDAVRequestXML"
 set --
 if [ "$mode" = mock ]; then set -- -D PERSONAL_AGENT_TEST; fi
 if [ "$mode" = metadata ]; then set -- -D PERSONAL_METADATA_VALIDATION; fi
@@ -151,7 +154,7 @@ if [ "$mtp_trial" = 1 ] || [ "$file_preview" = 1 ]; then
     test "$(/usr/bin/shasum -a 256 < "$pinned_agent" | cut -d ' ' -f 1)" = "$digest"
     /usr/bin/install -m 644 "$pinned_agent" "$resources/mountora-exclusive-upload-probe"
 fi
-/usr/bin/codesign --force --sign - --timestamp=none "$app"
+/usr/bin/codesign --force --sign - --timestamp=none ${sign_options:+"$sign_options"} "$app"
 /usr/bin/codesign --verify --strict --deep "$app"
 if [ "$mode" = mock ]; then
     "$app/Contents/MacOS/MacdroidBridgeBeta" --offline-edit-copy-check

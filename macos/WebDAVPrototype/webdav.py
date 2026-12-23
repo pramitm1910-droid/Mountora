@@ -23,7 +23,7 @@ from collections import deque
 from email.utils import formatdate
 from http import HTTPStatus
 import mimetypes
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 
 CHUNK = 65536
 MAX_RESPONSE = 8 * 1024 * 1024
@@ -87,10 +87,31 @@ class ContentProvider(Protocol):
     # MTP has no trusted per-chunk digest in the current transport.
 
 class Cancel:
-    def __init__(self): self.event = threading.Event()
+    def __init__(self):
+        self.event = threading.Event()
+        self._lock = threading.Lock()
+        self._callbacks = set()
+
     def check(self):
         if self.event.is_set(): raise Failure(503, 'cancelled')
-    def cancel(self): self.event.set()
+
+    @contextmanager
+    def wake_on_cancel(self, callback):
+        with self._lock:
+            self._callbacks.add(callback)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._callbacks.discard(callback)
+
+    def cancel(self):
+        with self._lock:
+            self.event.set()
+            callbacks = tuple(self._callbacks)
+        for callback in callbacks:
+            callback()
+
 
 # Independent oracle algorithm in oracle.py uses a different construction.
 def fixture_bytes(offset, count):
@@ -594,8 +615,11 @@ class Response:
     request_id: str | None = None
     body_file: object = None
     body_length: int = 0
+    verified_export: bool = False
+    export_sha256: bytes | None = None
 
 class Handler:
+    capture_download_digest = False
     verify_members_on_collection_stat = True
 
     def __init__(self, metadata: MetadataProvider, content: ContentProvider, *, authorization=None, mount_name=None):
@@ -701,7 +725,12 @@ class Handler:
             return challenge
         try:
             context = getattr(self.metadata, 'request_context', None)
-            with context(cancel) if context else nullcontext(): response = self._handle(request)
+            with context(cancel) if context else nullcontext():
+                if 'x-mountora-export' in request.headers:
+                    from verified_export import response_for
+                    response = response_for(self, request, cancel)
+                else:
+                    response = self._handle(request)
             if request.method in ('GET','HEAD') and response.node:
                 response.resource_kind = 'directory' if response.node.directory else 'regular_file'
                 response.diagnostic_stage = 'response_prepared'
@@ -805,8 +834,10 @@ class Delivery:
     status: int
     committed: bool = False
     sent: int = 0
+    content_sha256: str | None = None
     complete: bool = False  # Server output only, never proof of client receipt.
     failure: str | None = None
+    failure_http_status: int | None = None
     headers: dict = field(default_factory=dict)
     failure_stage: str | None = None
     failure_category: str | None = None
@@ -876,7 +907,7 @@ def checked_stream(source, count, cancel, validate):
         yield tail
 
 
-def _send_unleased(handler, response, sink, cancel=None, close=False):
+def _send_unleased(handler, response, sink, cancel=None, close=False, *, prepare_stage=True):
     """Blocking writes provide backpressure; content buffers are bounded by chunk size.
 
     First chunk validated before headers. No second response or success record after
@@ -889,10 +920,21 @@ def _send_unleased(handler, response, sink, cancel=None, close=False):
     result.directory_id = response.directory_id
     result.entry_count = response.entry_count
     source = body_stream = None
-    streaming_content = bool(getattr(handler.content, 'supports_streaming', False)) and callable(
-        getattr(handler.content, 'stream_with_request_id', None))
     def record_write(amount):
         result.sent += amount
+    stage_lease = None
+    digest = (hashlib.sha256()
+              if prepare_stage and getattr(handler, 'capture_download_digest', False) and response.node and not response.head
+              and response.status == 200 and response.offset == 0 and response.count == response.node.size
+              else None)
+
+    def write_content(data):
+        write_all(sink, data, cancel, on_write=record_write)
+        if digest is not None:
+            digest.update(data)
+
+    streaming_content = bool(getattr(handler.content, 'supports_streaming', False)) and callable(
+        getattr(handler.content, 'stream_with_request_id', None))
 
     def read(offset, count):
         cancel.check()
@@ -918,6 +960,8 @@ def _send_unleased(handler, response, sink, cancel=None, close=False):
         # an HTTP client before our internal byte-count check runs.
         expected_length = (response.count if response.node else
                            response.body_length if response.body_file is not None else len(response.body))
+        if response.verified_export:
+            expected_length += 32
         declared = response.headers.get('Content-Length', str(expected_length))
         if (not isinstance(declared, str) or not re.fullmatch(r'[0-9]{1,20}', declared) or
                 int(declared) != expected_length or
@@ -931,10 +975,28 @@ def _send_unleased(handler, response, sink, cancel=None, close=False):
         if response.node:
             if not handler.metadata.current(response.node): raise Failure(409, 'stale identity')
             if not response.head:
-                if streaming_content:
+                stages = getattr(handler, 'download_stages', None) if (prepare_stage and not response.verified_export
+                          and "X-Mountora-Source" not in response.headers) else None
+                if stages is not None and stages.eligible(response.node):
+                    from download_staging import staged_chunks
+                    headers = dict(response.headers, **{'Content-Length': str(response.node.size)})
+                    headers.pop('Content-Range', None)
+                    headers.pop('X-Mountora-Export', None)
+                    whole = replace(response, status=200, headers=headers, offset=0, count=response.node.size,
+                                    verified_export=False, export_sha256=None)
+                    with_stage = stages.open(response.node, cancel, lambda writer: _send_unleased(
+                        handler, whole, writer, cancel, close, prepare_stage=False))
+                    file = with_stage.__enter__()
+                    stage_lease = with_stage
+                    if not handler.metadata.current(response.node):
+                        raise Failure(409, 'stale identity')
+                    source = staged_chunks(file, response.offset, response.count, cancel)
+                elif streaming_content:
                     source = handler.content.stream_with_request_id(
                         response.node,response.offset,response.count,cancel,response.request_id)
 
+                if source is not None:
+                    streaming_content = True
                     def validate_source():
                         if not handler.metadata.current(response.node):
                             raise Failure(409, 'stale identity')
@@ -957,16 +1019,16 @@ def _send_unleased(handler, response, sink, cancel=None, close=False):
         if not response.head:
             if response.node:
                 if streaming_content and body_stream is not None:
-                    write_all(sink, first, cancel, on_write=record_write)
+                    write_content(first)
                     first = b''
                     for data in body_stream:
-                        write_all(sink, data, cancel, on_write=record_write)
+                        write_content(data)
                         del data
                 else:
                     data = first
                     del first
                     while result.sent < response.count:
-                        write_all(sink, data, cancel, on_write=record_write)
+                        write_content(data)
                         if result.sent < response.count:
                             data = read(response.offset + result.sent, min(CHUNK, response.count-result.sent))
             else:
@@ -987,16 +1049,29 @@ def _send_unleased(handler, response, sink, cancel=None, close=False):
                 raise Failure(409, 'stale identity')
             if response.validate:
                 response.validate()
+        if response.verified_export:
+            if digest is None:
+                raise Failure(502, 'missing verified export checksum')
+            if response.export_sha256 is not None and not hmac.compare_digest(digest.digest(), response.export_sha256):
+                raise Failure(502, 'download differs from Android source SHA-256')
+            # A client can publish only after receiving this footer. Native
+            # EOF, exact byte counts and final identity checks precede it.
+            write_all(sink, digest.digest(), cancel)
+            sink.flush()
         result.complete = True
+        if digest is not None:
+            result.content_sha256 = digest.hexdigest()
     except Exception as error:
         result.failure = error.reason if isinstance(error, Failure) else type(error).__name__
+        if isinstance(error, Failure):
+            result.failure_http_status = error.status
         result.failure_stage = getattr(error, 'stage', None) or ('content_transfer' if response.node else response.diagnostic_stage or 'response_write')
         result.failure_category = getattr(error, 'category', None) or (
             'client_disconnect' if isinstance(error, (BrokenPipeError, ConnectionResetError)) else
             'http_failure' if isinstance(error, Failure) else 'transportFailure')
         result.mtp_operation = getattr(error, 'operation', None) or response.mtp_operation
         result.mtp_response_code = getattr(error, 'response_code', None) or response.mtp_response_code
-        short_body = result.committed and response.node and not response.head and result.sent < response.count
+        short_body = result.committed and response.node and not response.head and (response.verified_export or result.sent < response.count)
         if not result.committed and not cancel.event.is_set():
             failure = Response(error.status if isinstance(error, Failure) else 502, head=response.head)
             delivered = send(handler, failure, sink, cancel, close=True)
@@ -1010,6 +1085,12 @@ def _send_unleased(handler, response, sink, cancel=None, close=False):
         close_source = getattr(source, 'close', None)
         if callable(close_source):
             close_source()
+        if stage_lease is not None:
+            try:
+                if not result.complete:
+                    stages.discard(response.node.identity)
+            finally:
+                stage_lease.__exit__(None, None, None)
     return result
 
 

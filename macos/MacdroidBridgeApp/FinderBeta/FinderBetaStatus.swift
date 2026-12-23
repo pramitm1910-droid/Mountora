@@ -1,3 +1,4 @@
+import CryptoKit
 import Security
 import AppKit
 import Darwin
@@ -14,6 +15,44 @@ struct FinderBetaStatus: Decodable {
     }
 
     let state: State
+    struct DownloadVerification: Decodable, Sendable {
+        let size: UInt64
+        let sha256: String
+
+        func matches(_ url: URL) -> Bool {
+            guard sha256.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil,
+                  (try? url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true else { return false }
+            let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard descriptor >= 0 else { return false }
+            let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            defer { try? file.close() }
+            var before = stat(), after = stat(), selected = stat()
+            guard fstat(descriptor, &before) == 0, before.st_mode & S_IFMT == S_IFREG,
+                  UInt64(exactly: before.st_size) == size else { return false }
+            do {
+                var digest = SHA256()
+                var remaining = size
+                while remaining > 0 {
+                    guard let data = try file.read(upToCount: Int(min(remaining, 256 * 1024))),
+                          !data.isEmpty else { return false }
+                    digest.update(data: data)
+                    remaining -= UInt64(data.count)
+                }
+                guard (try file.read(upToCount: 1))?.isEmpty != false,
+                      fstat(descriptor, &after) == 0, lstat(url.path, &selected) == 0,
+                      after.st_dev == selected.st_dev, after.st_ino == selected.st_ino,
+                      (selected.st_mode & S_IFMT) == S_IFREG, before.st_size == after.st_size,
+                      before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
+                      before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
+                      before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
+                      before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec else { return false }
+                return digest.finalize().map { String(format: "%02x", $0) }.joined() == sha256
+            } catch {
+                return false
+            }
+        }
+    }
+    let downloadVerification: DownloadVerification?
     let downloadInterrupted: Bool?
     let sentToFinder: UInt64
     let uploadForwarded: UInt64?
@@ -45,6 +84,7 @@ struct FinderBetaStatus: Decodable {
 
     init(state: State) {
         self.state = state
+        downloadVerification = nil
         downloadInterrupted = nil
         sentToFinder = 0
         uploadForwarded = nil

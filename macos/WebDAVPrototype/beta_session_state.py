@@ -22,6 +22,7 @@ class BetaSessionState:
         self._upload = None
         self._sent = 0
         self._download_interrupted = False
+        self._download = None
 
     def stop(self, reason):
         with self._lock:
@@ -62,9 +63,18 @@ class BetaSessionState:
                     and getattr(delivery, 'failure', None) != 'cancelled'):
                 self._download_interrupted = True
 
+    def record_download(self, response, delivery):
+        if (not getattr(response, 'verified_export', False) and response.node is not None
+                and 'X-Mountora-Source' not in response.headers and delivery.complete
+                and delivery.content_sha256 is not None):
+            with self._lock:
+                self._download = {'size': response.count, 'sha256': delivery.content_sha256}
+
     def snapshot(self):
         with self._lock:
             status = {'state': self._reason or 'ready', 'sentToFinder': self._sent}
+            if self._download is not None:
+                status['downloadVerification'] = dict(self._download)
             if self._download_interrupted:
                 status['downloadInterrupted'] = True
             if self._upload is not None:

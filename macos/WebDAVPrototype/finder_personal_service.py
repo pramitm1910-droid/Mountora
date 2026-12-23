@@ -31,7 +31,7 @@ from finder_ordinary_streaming import FinderOrdinaryUSBHandler, FinderOrdinaryUS
 from directory_spool import DISK_RESERVE, DirectoryRows, DirectorySpool
 from finder_write_dav import FinderLocalFiles, name_key
 from native_mock_dav import MAX_PAYLOAD, MAX_UPLOAD, GuardedUSBDevice
-from webdav import CHUNK, ALLOW, DAV, MUTATING, Failure, Identity, Listing, Node, Response, State, display_children, safe_name, use_native_request_parser
+from webdav import CHUNK, ALLOW, DAV, MUTATING, Failure, Identity, Listing, Node, Response, State, complete_children, display_children, safe_name, use_native_request_parser
 
 
 sidecar_request = ContextVar("sidecar_request", default=False)
@@ -806,6 +806,12 @@ class PersonalUSBDevice(GuardedUSBDevice):
 
 
 class PersonalFinderFiles(OrdinaryFinderFiles):
+    def export_children(self, node):
+        page = self.device._page(node)
+        if page.spool is not None:
+            return page.spool.listing()
+        return iter(complete_children(self, node))
+
     def stream_with_request_id(self, node, offset, count, cancel, request_id):
         mtp = super().stream_with_request_id(node, offset, count, cancel, request_id)
         router = getattr(self.device, 'hybrid', None)
@@ -1360,7 +1366,7 @@ def serve_adb(adb, key, lease, *, upload_trial=False):
         if upload_trial:
             server.dav_handler.report_publication = diagnose_upload_publication
         server.record_delivery = device.session_state.record_delivery
-        server.record_response = TransferDiagnostics().response
+        server.record_response = download_reporter(server.dav_handler, device, TransferDiagnostics(), enabled=not upload_trial)
         thread = Thread(target=server.serve_forever, kwargs={'poll_interval': .05})
         thread.start()
         try:
@@ -1384,6 +1390,20 @@ def serve_adb(adb, key, lease, *, upload_trial=False):
             device.session_state.stop(StopReason.CLOSED)
             server.shutdown()
             thread.join(timeout=5)
+
+
+def download_reporter(handler, device, diagnostics, *, enabled):
+    if not enabled:
+        return diagnostics.response
+    from download_staging import DownloadStages
+    handler.capture_download_digest = True
+    handler.download_stages = DownloadStages()
+
+    def report(response, delivery):
+        device.session_state.record_download(response, delivery)
+        diagnostics.response(response, delivery)
+
+    return report
 
 
 def matched_usb_adb(device, adb, composite):
@@ -1442,7 +1462,8 @@ def serve(worker, expected_interface=None, lease=None, *, mtp_upload=False):
             server.record_delivery = device.session_state.record_delivery
             events = TransferDiagnostics()
             server.record_http = events.http
-            server.record_response = events.response
+            server.record_response = download_reporter(server.dav_handler, device, events,
+                enabled=not device.writable and os.environ.get("MOUNTORA_DOWNLOADS_ONLY") == "1")
             if mtp_upload:
                 device.trace_trial_upload = events.mtp_upload
             if hybrid_upload:

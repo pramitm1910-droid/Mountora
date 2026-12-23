@@ -237,6 +237,25 @@ struct FinderVolume {
             .contains { source == $0 || source == $0 + "/" }
     }
 
+    static func allowsExportDestination(_ path: String) -> Bool {
+        guard let mounts = mounts() else { return false }
+        func normalized(_ path: String) -> String {
+            var result = path
+            for (alias, target) in [("/System/Volumes/Data", ""), ("/var", "/private/var"),
+                                    ("/tmp", "/private/tmp"), ("/etc", "/private/etc")] {
+                if result == alias || result.hasPrefix(alias + "/") {
+                    result = target + result.dropFirst(alias.count)
+                }
+            }
+            return (result.isEmpty ? "/" : result).lowercased()
+        }
+        let candidate = normalized(path)
+        return !mounts.contains { mount in
+            let boundary = normalized(mount.path.path)
+            return candidate == boundary || (boundary != "/" && candidate.hasPrefix(boundary + "/"))
+        }
+    }
+
     private func targetsMountpoint(_ path: URL) -> Bool {
         // Compare only the private local directory and the leaf name. A dead
         // WebDAV endpoint must never be consulted to prove mount ownership.
@@ -471,6 +490,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var openItem: NSMenuItem!
     private var ejectItem: NSMenuItem!
     private var recoveryItem: NSMenuItem!
+    #if PERSONAL_READ_ONLY
+    private var verifiedDownloadItem: NSMenuItem?
+    private var verifiedDownloadJob: VerifiedDownloadJob?
+    private var downloadVerification: FinderBetaStatus.DownloadVerification?
+    #endif
     #if MOUNTORA_EDIT_COPY
     private let editStore = EditCopyStore.standard
     private let edits = NSMenu()
@@ -577,7 +601,20 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #endif
         #endif
+        #if PERSONAL_READ_ONLY
+        let verificationMenu = NSMenu(title: "Verification & Recovery")
+        verificationMenu.autoenablesItems = false
+        verifiedDownloadItem = add("Download a Verified Copy…", #selector(downloadVerifiedCopy), to: verificationMenu)
+        _ = add("Verify Saved Finder Copy…", #selector(verifySavedFinderCopy), to: verificationMenu)
+        _ = add("Export Retained MTP Copy…", #selector(exportRetainedCopy), to: verificationMenu)
+        recoveryItem = add("Recovery Steps", #selector(showRecovery), to: verificationMenu)
+        _ = add("Download Help…", #selector(downloadHelp), to: verificationMenu)
+        let verificationItem = NSMenuItem(title: verificationMenu.title, action: nil, keyEquivalent: "")
+        verificationItem.submenu = verificationMenu
+        menu.addItem(verificationItem)
+        #else
         recoveryItem = add("Recovery Steps", #selector(showRecovery), to: menu)
+        #endif
         let appearance = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
         let options = NSMenu()
         for choice in FinderBetaAppearance.allCases {
@@ -952,6 +989,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
 
     private func updateStatus(_ value: FinderBetaStatus) {
+        #if PERSONAL_READ_ONLY
+        if let verification = value.downloadVerification { downloadVerification = verification }
+        #endif
         #if MOUNTORA_MTP_UPLOAD_TRIAL || MOUNTORA_FILE_MANAGEMENT_PREVIEW
         relayFinderStop(value)
         #endif
@@ -1044,6 +1084,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshActions() {
+        #if PERSONAL_READ_ONLY
+        verifiedDownloadItem?.title = verifiedDownloadJob == nil ? "Download a Verified Copy…" : "Cancel Verified Download"
+        verifiedDownloadItem?.isEnabled = verifiedDownloadJob != nil ||
+            (volume?.uploadTrial == false && !busy && !sleeping && !quitPending && !sessionFailed)
+        #endif
         var canStart = guardedEndpoint == nil && !busy && volume == nil && !sleeping
         #if MOUNTORA_UPDATER
         canStart = canStart && !updateHandoff
@@ -1844,6 +1889,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func willSleep(_ note: Notification? = nil) {
         sleeping = true
         #if PERSONAL_READ_ONLY
+        verifiedDownloadJob?.cancel()
         if let adbTask, adbTask.isRunning { adbTask.terminate() }
         #endif
         #if PERSONAL_USE
@@ -1878,6 +1924,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func eject() {
+        #if PERSONAL_READ_ONLY
+        if let job = verifiedDownloadJob { job.cancel(); return }
+        #endif
         guard !busy, let current = volume else { return }
         let child = process
         let input = commands
@@ -2228,6 +2277,273 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     #endif
 
+    #if PERSONAL_READ_ONLY
+    private final class VerifiedDownloadJob {
+        let process = Process()
+        let control = Pipe()
+        let output = Pipe()
+        let parent: FileHandle
+        let directory: FileHandle
+        let parentURL: URL
+        let stageName: String
+        let name: String
+        let parentID: [UInt64]
+        let stageID: [UInt64]
+        var cancelled = false
+
+        private static func info(_ fd: Int32) throws -> stat {
+            var attributes = stat()
+            guard fstat(fd, &attributes) == 0 else { throw FinderBetaError.invalidSession }
+            return attributes
+        }
+
+        private static func identity(_ info: stat) -> [UInt64] {
+            [UInt64(UInt32(bitPattern: info.st_dev)), UInt64(info.st_ino)]
+        }
+
+        init(parentURL requested: URL, name: String) throws {
+            let systemAliases = ["var", "tmp", "etc"]
+            let parentURL: URL
+            if let root = requested.pathComponents.dropFirst().first, systemAliases.contains(root) {
+                parentURL = URL(fileURLWithPath: "/private" + requested.path, isDirectory: true)
+            } else {
+                parentURL = requested
+            }
+            self.parentURL = parentURL
+            self.name = name
+            let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+            guard FinderVolume.allowsExportDestination(parentURL.path) else { throw FinderBetaError.invalidSession }
+            // Walk each component through an already opened directory. Never
+            // follow a symlink to a different destination or mounted source.
+            let components = parentURL.pathComponents.dropFirst()
+            guard let first = components.first else { throw FinderBetaError.invalidSession }
+            var directoryFD = open("/" + first, flags)
+            guard directoryFD >= 0 else { throw FinderBetaError.invalidSession }
+            for component in components.dropFirst() {
+                let child = openat(directoryFD, component, flags)
+                close(directoryFD)
+                guard child >= 0 else { throw FinderBetaError.invalidSession }
+                directoryFD = child
+            }
+            parent = FileHandle(fileDescriptor: directoryFD, closeOnDealloc: true)
+            var fs = statfs()
+            guard fstatfs(directoryFD, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else {
+                throw FinderBetaError.invalidSession
+            }
+            parentID = Self.identity(try Self.info(directoryFD))
+            var existing = stat()
+            guard fstatat(directoryFD, name, &existing, AT_SYMLINK_NOFOLLOW) == -1, errno == ENOENT else {
+                throw FinderBetaError.invalidSession
+            }
+            stageName = ".mountora-download-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            guard mkdirat(directoryFD, stageName, 0o700) == 0 else { throw FinderBetaError.invalidSession }
+            let descriptor = openat(directoryFD, stageName, flags)
+            guard descriptor >= 0 else { throw FinderBetaError.invalidSession }
+            directory = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            stageID = Self.identity(try Self.info(descriptor))
+        }
+
+        func cancel() {
+            cancelled = true
+            try? control.fileHandleForWriting.close()
+        }
+
+        private func matches(_ name: String, in fd: Int32, expected: [UInt64]) -> Bool {
+            var attributes = stat()
+            return fstatat(fd, name, &attributes, AT_SYMLINK_NOFOLLOW) == 0 && Self.identity(attributes) == expected
+        }
+
+        func publish() -> Bool {
+            let parentFD = parent.fileDescriptor, stageFD = directory.fileDescriptor
+            var payload = stat()
+            guard !cancelled, FinderVolume.allowsExportDestination(parentURL.path),
+                  matches(parentURL.path, in: AT_FDCWD, expected: parentID),
+                  matches(stageName, in: parentFD, expected: stageID),
+                  fstatat(stageFD, "payload", &payload, AT_SYMLINK_NOFOLLOW) == 0,
+                  [S_IFREG, S_IFDIR].contains(payload.st_mode & S_IFMT),
+                  renameatx_np(stageFD, "payload", parentFD, name, UInt32(RENAME_EXCL)) == 0,
+                  matches(name, in: parentFD, expected: Self.identity(payload)),
+                  matches(parentURL.path, in: AT_FDCWD, expected: parentID),
+                  fsync(parentFD) == 0 else { return false }
+            if matches(stageName, in: parentFD, expected: stageID) {
+                _ = unlinkat(stageFD, "receipt.jsonl", 0)
+                _ = unlinkat(parentFD, stageName, AT_REMOVEDIR)
+            }
+            return true
+        }
+    }
+
+    static func checkVerifiedPublication(in folder: URL) throws {
+        let tree = try VerifiedDownloadJob(parentURL: folder, name: "tree")
+        let stage = folder.appendingPathComponent(tree.stageName)
+        let empty = stage.appendingPathComponent("payload/empty")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        guard tree.publish(), FileManager.default.fileExists(atPath: folder.appendingPathComponent("tree/empty").path)
+        else { throw FinderBetaError.invalidSession }
+
+        let collision = try VerifiedDownloadJob(parentURL: folder, name: "conflict")
+        let original = folder.appendingPathComponent("conflict")
+        let retained = folder.appendingPathComponent(collision.stageName).appendingPathComponent("payload")
+        try Data("original".utf8).write(to: original)
+        try Data("verified".utf8).write(to: retained)
+        guard !collision.publish(), try Data(contentsOf: original) == Data("original".utf8),
+              try Data(contentsOf: retained) == Data("verified".utf8) else { throw FinderBetaError.invalidSession }
+        print("PASS verified folder publication and no-clobber collision recovery")
+    }
+
+    @objc private func downloadVerifiedCopy() {
+        if let job = verifiedDownloadJob {
+            job.cancel()
+            status.title = "Stopping verified download…"
+            return
+        }
+        guard let source = volume, !source.uploadTrial, !busy, !sleeping, !quitPending, !sessionFailed,
+              source.endpoint.url != nil, let host = FinderEndpoint.loopbackHost(source.endpoint.host),
+              let resources = Bundle.main.resourceURL else { return }
+        let prompt = NSAlert()
+        prompt.messageText = "Download a Verified Copy"
+        prompt.informativeText = "Enter a file or folder path in the Android volume, starting with its storage name. Mountora verifies each saved file by SHA-256 before publishing the copy."
+        let input = NSTextField(string: "Phone/Download/")
+        input.frame.size.width = 380
+        prompt.accessoryView = input
+        prompt.window.initialFirstResponder = input
+        prompt.addButton(withTitle: "Choose Destination…")
+        prompt.addButton(withTitle: "Cancel")
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        var parts = input.stringValue.components(separatedBy: "/")
+        if parts.last == "" { parts.removeLast() }
+        guard let name = parts.last, parts.count <= 128, parts.allSatisfy({
+            !$0.isEmpty && $0 != "." && $0 != ".." && $0.utf8.count <= 255 &&
+            !$0.contains("\\") && $0.rangeOfCharacter(from: .controlCharacters) == nil
+        }) else {
+            notice("Enter a valid Android file or folder path.")
+            return
+        }
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.resolvesAliases = false
+        picker.prompt = "Download"
+        guard picker.runModal() == .OK, let destination = picker.url, !busy, !sleeping,
+              !quitPending, !sessionFailed, volume?.mountpoint == source.mountpoint else { return }
+        do {
+            let job = try VerifiedDownloadJob(parentURL: destination, name: name)
+            let config: [String: Any] = ["host": host, "port": source.endpoint.port,
+                                         "password": source.endpoint.password, "parts": parts,
+                                         "parent": job.parentURL.path, "parentId": job.parentID,
+                                         "stage": job.stageName, "stageId": job.stageID]
+            let request = try JSONSerialization.data(withJSONObject: config) + Data([10])
+            guard request.count <= 32768 else { throw FinderBetaError.invalidSession }
+            let task = job.process
+            task.executableURL = resources.appendingPathComponent("PythonRuntime/bin/python3")
+            task.arguments = ["-I", "-S", "-B", resources.appendingPathComponent("verified_download.py").path]
+            task.environment = ["PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
+            task.standardInput = job.control
+            task.standardOutput = job.output
+            task.standardError = FileHandle.nullDevice
+            let output = job.output.fileHandleForReading
+            output.readabilityHandler = { handle in
+                if handle.availableData.isEmpty { handle.readabilityHandler = nil }
+            }
+            task.terminationHandler = { [weak self, weak job] process in
+                output.readabilityHandler = nil
+                DispatchQueue.main.async {
+                    guard let self, let job, self.verifiedDownloadJob === job else { return }
+                    self.verifiedDownloadJob = nil
+                    self.busy = false
+                    let succeeded = process.terminationReason == .exit && process.terminationStatus == 0 &&
+                        !self.sleeping && job.publish()
+                    if succeeded {
+                        self.status.title = "Verified copy saved"
+                    } else {
+                        self.status.title = "Verified download interrupted"
+                        self.notice("The download could not be confirmed. Check the destination. Mountora preserved the private stage at \(job.parentURL.appendingPathComponent(job.stageName).path).")
+                    }
+                    self.refreshActions()
+                    self.sample()
+                }
+            }
+            try task.run()
+            verifiedDownloadJob = job
+            busy = true
+            status.title = "Downloading and checking the saved copy…"
+            refreshActions()
+            do { try job.control.fileHandleForWriting.write(contentsOf: request) }
+            catch { job.cancel() }
+        } catch {
+            notice("Choose a writable local destination with an unused name.")
+        }
+    }
+
+    @objc private func verifySavedFinderCopy() {
+        guard let verification = downloadVerification else {
+            notice("No reference available. Mountora needs a complete download response to verify a saved copy. Keep the Android original.")
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.message = "Choose a local Mac copy to compare with the last complete download response."
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let matches = verification.matches(url)
+            DispatchQueue.main.async {
+                self?.notice(matches ? "The selected file matches the last complete download by size and SHA-256."
+                    : "Mountora could not verify the selected file against the last complete download. Keep the Android original.")
+            }
+        }
+    }
+
+    @objc private func exportRetainedCopy() {
+        let source = NSOpenPanel()
+        source.title = "Choose a Mountora recovery folder on this Mac"
+        source.message = "Select a trusted private folder containing receipt.json. The phone is not needed."
+        source.canChooseFiles = false
+        source.canChooseDirectories = true
+        source.resolvesAliases = false
+        source.showsHiddenFiles = true
+        let version = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 30))
+        version.addItems(withTitles: ["Original file", "Proposed edit or upload", "Quarantined file"])
+        source.accessoryView = version
+        guard source.runModal() == .OK, let folder = source.url else { return }
+        let key = ["original", "proposed", "quarantined"][version.indexOfSelectedItem]
+        let destination = NSOpenPanel()
+        destination.title = "Choose a local Mac folder for the recovered copy"
+        destination.message = "Mountora creates a new file and checks its size and SHA-256. The recovery record stays unchanged."
+        destination.canChooseFiles = false
+        destination.canChooseDirectories = true
+        destination.canCreateDirectories = true
+        destination.resolvesAliases = false
+        guard destination.runModal() == .OK, let output = destination.url,
+              let resources = Bundle.main.resourceURL else { return }
+        let name = "Mountora-" + key + "-" + UUID().uuidString + ".bin"
+        let task = Process()
+        task.executableURL = resources.appendingPathComponent("MacdroidBridgePersonalAgent")
+        task.arguments = ["--export-retained", folder.path, key, output.path, name]
+        task.terminationHandler = { process in
+            let result = process.terminationReason == .exit ? process.terminationStatus : -1
+            DispatchQueue.main.async {
+                switch result {
+                case 0: NSWorkspace.shared.activateFileViewerSelecting([output.appendingPathComponent(name)])
+                case 65: self.notice("The destination already exists. Export stopped.")
+                case 66: self.notice("The recovery folder is in use. Export stopped.")
+                default: self.notice("Could not verify the selected copy or finish export. Keep the recovery folder. Any partial output named " + name + " is unverified.")
+                }
+            }
+        }
+        do { try task.run() } catch { notice("The local recovery helper could not start.") }
+    }
+    @objc private func downloadHelp() {
+        notice("""
+        Mountora stages eligible Finder files up to 16 MiB. Larger files stream directly.
+
+        Use Download a Verified Copy to verify a file or folder before saving it. Verify Saved Finder Copy compares a local file with the last complete single-response download. Keep the Android original until verification succeeds.
+        """)
+    }
+
+    #endif
+
     @objc private func showRecovery() {
         if Self.personal {
             #if PERSONAL_READ_ONLY
@@ -2292,6 +2608,17 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
 
     private static func run() throws {
+        #if PERSONAL_READ_ONLY
+        if CommandLine.arguments == [CommandLine.arguments[0], "--offline-verified-publication-check"] {
+            let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent("mountora-verification-" + UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try FinderBetaMenu.checkVerifiedPublication(in: folder)
+            return
+        }
+        #endif
         #if PERSONAL_AGENT_TEST && MOUNTORA_EDIT_COPY
         if CommandLine.arguments == [CommandLine.arguments[0], "--offline-edit-copy-check"] {
             try EditCopyStore.verifyOffline()

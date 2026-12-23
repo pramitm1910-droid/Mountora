@@ -170,7 +170,7 @@ class ADBFinderDevice:
         raw = self._remote(self._guard(source) + f'stat -c {shlex.quote(STAT)} -- "$p" || exit 41', 256)
         return self._node(parts, parts[-1], raw)
 
-    def children(self, node):
+    def children(self, node, *, strict=False):
         if not node.directory:
             raise Failure(404, 'not a directory')
         if node is self._root:
@@ -194,6 +194,8 @@ class ADBFinderDevice:
             try:
                 name = safe_name(fields[index].decode())
             except (UnicodeError, Failure):
+                if strict:
+                    raise Failure(502, "invalid ADB export name") from None
                 continue
             row = re.fullmatch(rb'([d\-])[rwxstST\-]{9} ([0-9]{1,20}) ([0-9]{1,12})(?:\.[0-9]{1,12})? ([0-9]{1,20})', fields[index + 1])
             if not row:
@@ -203,7 +205,33 @@ class ADBFinderDevice:
             nodes.append(self._node((*parts, name), name, info))
         return Listing(State.COMPLETE if nodes else State.EMPTY_SUCCESS, tuple(nodes))
 
+    def export_children(self, node):
+        return ((child.name, self.resolve((*node.content_key[0], child.name))
+                 if node.content_key else child)
+                for child in self.children(node, strict=True).entries)
+
     supports_streaming = True
+
+    def _version_guard(self, node):
+        parts, fingerprint = node.content_key
+        source = self._source(parts)
+        file_path = '/proc/self/fd/0'
+        check = f'[ "$(stat -Lc {shlex.quote(STAT)} {file_path})" = {shlex.quote(fingerprint)} ] || exit 42; '
+        guard = (self._guard(source) + 'test -f "$p" || exit 41; exec <"$p"; ' +
+                 f'[ "$(readlink {file_path})" = "$p" ] || exit 42; ' + check)
+        # A replaced pathname can leave the open descriptor readable. Require
+        # both its version and the anchored name to survive each read.
+        path_check = (self._guard(source) +
+                      f'[ "$(stat -c {shlex.quote(STAT)} -- "$p")" = {shlex.quote(fingerprint)} ] || exit 42; ')
+        return guard, check + path_check
+
+    def export_digest(self, node, cancel, timeout):
+        guard, revalidate = self._version_guard(node)
+        proof = self._remote(guard + 'sha256sum || exit 42; ' + revalidate + ':', 128, cancel, timeout)
+        match = re.fullmatch(rb'([a-f0-9]{64})  -\n', proof)
+        if not match:
+            raise Failure(502, 'invalid Android source checksum')
+        return bytes.fromhex(match[1].decode('ascii'))
 
     def stream_with_request_id(self, node, offset, count, cancel, request_id):
         parts, fingerprint = node.content_key
