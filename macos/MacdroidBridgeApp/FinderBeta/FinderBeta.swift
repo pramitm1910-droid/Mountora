@@ -2101,7 +2101,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let path = Array(selectedParts.dropFirst(parent.count))
         preparingEdit = selected.lastPathComponent
         reloadEdits()
-        Task {
+        Task { @MainActor in
             defer { preparingEdit = nil; reloadEdits() }
             do {
                 let download = try await EditCopyDownload.fetch(endpoint: volume.endpoint, path: path)
@@ -2202,7 +2202,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let destination = folder.appendingPathComponent(name.stringValue)
         let store = editStore
-        Task {
+        Task { @MainActor in
             do {
                 try await Task.detached(priority: .userInitiated) { try store.export(record, to: destination) }.value
                 NSWorkspace.shared.activateFileViewerSelecting([destination])
