@@ -45,6 +45,12 @@ All three modes mount Android storage read-only. Downloads were verified by SHA-
 
 Install Beta 9 separately alongside earlier versions and keep their preferences and rollback data. Updates are manual. Run one Mountora version at a time.
 
+## Edit a Copy in development builds
+
+In a downloads-only build from the current source, choose **Install Edit a Copy Quick Action…** in Mountora. In Finder, select one file on the Mountora volume and choose **Quick Actions → Edit a Copy**. Supported text documents assigned to TextEdit open there automatically. For other files, Mountora reveals the verified Mac copy so you can choose an editor.
+
+Recover or export saved copies through **Local Edits**, even after disconnecting Android. Edits stay on the Mac. **Export a Copy** requires a destination that supports hard links so Mountora can preserve any existing file. For an exFAT drive, export to an APFS folder on your Mac first and then copy the exported file to the drive in Finder.
+
 ## Beta 8 Finder reliability preview · 0.2.9 build 34
 
 Beta 8 improves Standard MTP startup diagnostics, Finder eject after USB disconnect, and interrupted-copy reporting. Finder deletion, move, and rename on Android are disabled. Beta 9 remains the recommended read-only download.

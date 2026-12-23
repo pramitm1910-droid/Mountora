@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 
 from beta_session_state import BetaSessionState
-from webdav import CHUNK, MAX_RESPONSE, Failure, Identity, Node, Response, send
+from webdav import CHUNK, MAX_RESPONSE, Failure, Handler, Identity, Node, Request, Response, send
 
 
 class Wire(BytesIO):
@@ -72,6 +72,29 @@ class DownloadIntegrity(unittest.TestCase):
                 self.assertLess(len(body), length)
                 self.assertGreater(len(body), 0)
         return result
+
+    def test_edit_copy_evidence_requires_authenticated_full_get(self):
+        source = Identity('fixture', 'test', 1, 7)
+        node = Node(source, 'file.txt', False, 5, ('version', 1))
+        handler = Handler(None, None, authorization='fixture')
+        handler.resolve = lambda parts: node
+        path = '/Phone/file.txt'
+        headers = {'authorization': 'fixture', 'x-mountora-edit-copy': '1'}
+        response = handler.handle(Request('GET', path, headers))
+        evidence = response.headers['X-Mountora-Source']
+        self.assertRegex(evidence, r'^[0-9a-f]{64}\.[0-9a-f]{64}$')
+        self.assertEqual(response.headers['Content-Length'], '5')
+        self.assertNotIn('X-Mountora-Source', handler.handle(Request('GET', path, {
+            'authorization': 'fixture',
+        })).headers)
+        self.assertEqual(handler.handle(Request('GET', path, {
+            'x-mountora-edit-copy': '1',
+        })).status, 401)
+        self.assertEqual(handler.handle(Request('GET', path, dict(headers, range='bytes=0-2'))).status, 400)
+        node = Node(source, 'file.txt', False, 5, ('version', 2))
+        next_evidence = handler.handle(Request('GET', path, headers)).headers['X-Mountora-Source']
+        self.assertEqual(evidence.split('.')[0], next_evidence.split('.')[0])
+        self.assertNotEqual(evidence, next_evidence)
 
     def test_exact_length_and_sha256(self):
         for length in (0, 1, CHUNK, CHUNK + 1, MAX_RESPONSE, MAX_RESPONSE + 1):

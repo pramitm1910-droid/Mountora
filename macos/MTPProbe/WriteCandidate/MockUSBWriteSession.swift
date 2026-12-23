@@ -56,6 +56,17 @@ final class MockUSBWriteSession: CandidateWorkerSession, AtomicReplacement, Sent
         self.freeBytes = freeBytes
         self.loseUSBOnInterrupt = loseUSBOnInterrupt
     }
+    func seedEditCopies() {
+        for name in ["Edit fixture.txt", "Second edit.txt", "Unsupported fixture.webloc"] {
+            let object = WriteObject(location: WriteLocation(storage: Self.storage, parent: Self.root),
+                                     handle: nextHandle, format: 0x3000, name: name)
+            let bytes = Data(("Opened " + name + "\n").utf8)
+            objects[nextHandle] = MockObject(object: object, size: UInt64(bytes.count),
+                                             bytes: bytes, complete: true)
+            nextHandle += 1
+        }
+    }
+
     var permitsAtomicReplacement: Bool { !["deny", "disk-fixture", "experimental-large"].contains(mode) }
     var maximumSentinelUpload: UInt64? {
         mode == "large" || mode == "experimental-large" ? NativeWrites.maximumPayload : nil

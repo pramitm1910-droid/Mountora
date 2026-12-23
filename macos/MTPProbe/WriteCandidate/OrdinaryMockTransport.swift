@@ -44,6 +44,8 @@ final class OrdinaryMockTransport: MTPTransport {
         backend = MockUSBWriteSession(mode: experimentalLarge ? "experimental-large" : "disk-fixture", freeBytes: capacity)
     }
 
+    func seedEditCopies() { backend.seedEditCopies() }
+
     var deviceInfo: Data {
         var payload = MTPDataWriter()
         payload.writeUInt16(100); payload.writeUInt32(6); payload.writeUInt16(100)

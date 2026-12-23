@@ -471,6 +471,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var openItem: NSMenuItem!
     private var ejectItem: NSMenuItem!
     private var recoveryItem: NSMenuItem!
+    #if MOUNTORA_EDIT_COPY
+    private let editStore = EditCopyStore.standard
+    private let edits = NSMenu()
+    private var preparingEdit: String?
+    #endif
     private var largeUploadItem: NSMenuItem?
     private var largeUploadTask: URLSessionUploadTask?
     private var sessionStatus = FinderBetaStatus(state: .closed)
@@ -557,6 +562,20 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ejectItem = add("Eject", #selector(eject), to: menu)
         #if MOUNTORA_UPLOAD_TRIAL
         uploadTrialItem = add("Enable Disposable Finder Uploads…", #selector(confirmUploadTrial), to: menu)
+        #endif
+        #if MOUNTORA_EDIT_COPY
+        _ = add("Install Edit a Copy Quick Action…", #selector(installEditCopyAction), to: menu)
+        let recoveredEdits = NSMenuItem(title: "Local Edits", action: nil, keyEquivalent: "")
+        recoveredEdits.submenu = edits
+        edits.autoenablesItems = false
+        edits.delegate = self
+        menu.addItem(recoveredEdits)
+        reloadEdits()
+        #if PERSONAL_AGENT_TEST
+        if CommandLine.arguments.contains("--offline-edit-copy-recover") {
+            DispatchQueue.main.async { [weak self] in self?.recoverEditCopyFixture() }
+        }
+        #endif
         #endif
         recoveryItem = add("Recovery Steps", #selector(showRecovery), to: menu)
         let appearance = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
@@ -881,6 +900,10 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        #if MOUNTORA_EDIT_COPY
+        reloadEdits()
+        if menu === edits { return }
+        #endif
         menuVisible = true
         if volume != nil { monitorMount() }
         refreshActions()
@@ -888,6 +911,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        #if MOUNTORA_EDIT_COPY
+        if menu === edits { return }
+        #endif
         menuVisible = false
         if volume != nil { monitorMount() }
     }
@@ -1393,6 +1419,29 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     #if PERSONAL_USE && PERSONAL_AGENT_TEST
+    #if MOUNTORA_EDIT_COPY
+    func configureEditCopyFixture(mounted: Bool) {
+        safetyReviewed = true
+        simulatedAttachment = mounted ? .present(key: "edit-copy-fixture", interface: 77) : .absent
+    }
+
+    private func recoverEditCopyFixture() {
+        do {
+            let recovered = try editStore.records()
+            guard let actions = edits.items.compactMap(\.submenu).first(where: {
+                $0.items.first?.title == "Saved on Mac"
+            }), let index = actions.items.firstIndex(where: { $0.action == #selector(reopenEdit(_:)) }) else {
+                throw EditCopyError.corrupt
+            }
+            actions.performActionForItem(at: index)
+            let message = "PASS Mountora restart with no fixture mount listed \(recovered.count) local edits and invoked Open Working Copy"
+            FileHandle.standardOutput.write(Data((message + "\n").utf8))
+        } catch {
+            FileHandle.standardError.write(Data("Edit copy recovery fixture failed: \(error)\n".utf8))
+        }
+    }
+    #endif
+
     static func verifyAutomaticLifecycle(lease: FinderBetaExclusiveLease) throws {
         // An exit can race a STATUS or SUSPEND command. The write must throw,
         // so the menu app survives to release the mount.
@@ -1669,6 +1718,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if PERSONAL_AGENT_TEST
         if let count = ProcessInfo.processInfo.environment["MACDROIDBRIDGE_MOCK_DIRECTORY_COUNT"] {
             worker.environment?["MACDROIDBRIDGE_MOCK_DIRECTORY_COUNT"] = count
+        }
+        if CommandLine.arguments.contains("--offline-edit-copy-mount") {
+            worker.environment?["MOUNTORA_OFFLINE_EDIT_COPY"] = "1"
         }
         #endif
         #if PERSONAL_METADATA_VALIDATION
@@ -2021,6 +2073,161 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     #endif
 
+    #if MOUNTORA_EDIT_COPY
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.count == 1, let request = urls.first,
+              let selected = EditCopyQuickAction.selection(from: request),
+              let volume, volume.isMounted, !volume.uploadTrial, !sessionFailed,
+              !busy, !sleeping, !quitPending else {
+            editNotice(EditCopyError.selection)
+            return
+        }
+        guard preparingEdit == nil else {
+            notice("Mountora is preparing another copy. Wait for it to finish and try again.")
+            return
+        }
+        // Finder can spell the private /var prefix either way. Compare path
+        // components without following a selected item's links through WebDAV.
+        func components(_ url: URL) -> [String] {
+            var parts = url.standardizedFileURL.pathComponents
+            if parts.starts(with: ["/", "private", "var"]) { parts.remove(at: 1) }
+            return parts
+        }
+        let parent = components(volume.mountpoint)
+        let selectedParts = components(selected)
+        guard selectedParts.starts(with: parent), selectedParts.count >= parent.count + 2 else {
+            editNotice(EditCopyError.selection)
+            return
+        }
+        let path = Array(selectedParts.dropFirst(parent.count))
+        preparingEdit = selected.lastPathComponent
+        reloadEdits()
+        Task { @MainActor in
+            defer { preparingEdit = nil; reloadEdits() }
+            do {
+                let download = try await EditCopyDownload.fetch(endpoint: volume.endpoint, path: path)
+                defer { try? FileManager.default.removeItem(at: download.file) }
+                guard self.volume?.mountpoint == volume.mountpoint, volume.isMounted,
+                      !sessionFailed, !sleeping, !quitPending else { throw EditCopyError.incomplete }
+                let store = editStore
+                let record = try await Task.detached(priority: .userInitiated) {
+                    try store.commit(download, path: path)
+                }.value
+                try openEdit(record)
+            } catch let error as EditCopyError {
+                editNotice(error)
+            } catch {
+                notice("Mountora couldn't prepare the copy. Check the Android connection and available space on your Mac.")
+            }
+        }
+    }
+
+    @objc private func installEditCopyAction() {
+        do {
+            try EditCopyQuickAction.install()
+            notice("Select a file on the Mountora volume, then choose Quick Actions → Edit a Copy in Finder.")
+        } catch {
+            editNotice(error)
+        }
+    }
+
+    private func reloadEdits() {
+        edits.removeAllItems()
+        func label(_ title: String, in menu: NSMenu) {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        if let preparingEdit { label("Preparing copy · " + preparingEdit, in: edits) }
+        guard let records = try? editStore.records() else {
+            label("Local edits are unavailable", in: edits)
+            return
+        }
+        if records.isEmpty, preparingEdit == nil { label("No local edits", in: edits) }
+        for record in records {
+            let row = NSMenuItem(title: record.name, action: nil, keyEquivalent: "")
+            let actions = NSMenu()
+            actions.autoenablesItems = false
+            label(editStore.status(record), in: actions)
+            label(record.path.joined(separator: " / "), in: actions)
+            label(record.openedAt.formatted(date: .abbreviated, time: .shortened), in: actions)
+            for (title, action) in [("Open Working Copy", #selector(reopenEdit(_:))),
+                                    ("Reveal in Finder", #selector(revealEdit(_:))),
+                                    ("Export a Copy…", #selector(exportEdit(_:)))] {
+                let entry = add(title, action, to: actions)
+                entry.representedObject = record
+            }
+            row.submenu = actions
+            edits.addItem(row)
+        }
+    }
+
+    private func openEdit(_ record: EditCopyRecord) throws {
+        let file = try editStore.workingURL(record)
+        guard let editor = EditCopyEditor.application(for: file) else {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+            notice("The working copy is ready. Choose an editor for it in Finder.")
+            return
+        }
+        NSWorkspace.shared.open([file], withApplicationAt: editor, configuration: .init()) { [weak self] _, error in
+            if error != nil {
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                    self?.notice("The working copy is ready. Choose an editor for it in Finder.")
+                }
+            }
+        }
+    }
+
+    @objc private func reopenEdit(_ item: NSMenuItem) {
+        guard let record = item.representedObject as? EditCopyRecord else { return }
+        do { try openEdit(record) }
+        catch { editNotice(error) }
+    }
+
+    @objc private func revealEdit(_ item: NSMenuItem) {
+        guard let record = item.representedObject as? EditCopyRecord else { return }
+        let file = (try? editStore.workingURL(record)) ?? editStore.directory(record.id)
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+    }
+
+    @objc private func exportEdit(_ item: NSMenuItem) {
+        guard let record = item.representedObject as? EditCopyRecord else { return }
+        let chooser = NSOpenPanel()
+        chooser.canChooseFiles = false
+        chooser.canChooseDirectories = true
+        chooser.canCreateDirectories = true
+        chooser.prompt = "Export"
+        chooser.message = "Choose a folder for the exported copy."
+        let name = NSTextField(string: record.name)
+        name.placeholderString = "Filename"
+        name.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
+        let accessory = NSStackView(views: [NSTextField(labelWithString: "Filename"), name])
+        chooser.accessoryView = accessory
+        NSApp.activate()
+        guard chooser.runModal() == .OK, let folder = chooser.url else { return }
+        guard EditCopyStore.validName(name.stringValue) else {
+            notice("Enter a valid filename for the exported copy.")
+            return
+        }
+        let destination = folder.appendingPathComponent(name.stringValue)
+        let store = editStore
+        Task { @MainActor in
+            do {
+                try await Task.detached(priority: .userInitiated) { try store.export(record, to: destination) }.value
+                NSWorkspace.shared.activateFileViewerSelecting([destination])
+            } catch {
+                editNotice(error)
+            }
+        }
+    }
+
+    private func editNotice(_ error: Error) {
+        NSApp.activate()
+        notice(error.localizedDescription)
+    }
+    #endif
+
     @objc private func showRecovery() {
         if Self.personal {
             #if PERSONAL_READ_ONLY
@@ -2085,6 +2292,18 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
 
     private static func run() throws {
+        #if PERSONAL_AGENT_TEST && MOUNTORA_EDIT_COPY
+        if CommandLine.arguments == [CommandLine.arguments[0], "--offline-edit-copy-check"] {
+            try EditCopyStore.verifyOffline()
+            try EditCopyQuickAction.verifyOffline()
+            return
+        }
+        if CommandLine.arguments == [CommandLine.arguments[0], "--offline-edit-copy-install-action"] {
+            try EditCopyQuickAction.install()
+            print("PASS installed Finder Edit a Copy Quick Action")
+            return
+        }
+        #endif
         #if PERSONAL_AGENT_TEST
         if CommandLine.arguments == [CommandLine.arguments[0], "--offline-eject-check"] {
             var attempts = 0
@@ -2270,6 +2489,10 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch args {
         case []:
             endpoint = nil
+        #if PERSONAL_AGENT_TEST && MOUNTORA_EDIT_COPY
+        case ["--offline-edit-copy-mount"], ["--offline-edit-copy-recover"]:
+            endpoint = nil
+        #endif
         #if !PERSONAL_USE
         case ["--guarded-finder-menu"]:
             endpoint = try JSONDecoder().decode(FinderEndpoint.self, from: FinderBetaMenu.line(.standardInput))
@@ -2278,6 +2501,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             throw FinderBetaError.invalidSession
         }
         let menu = FinderBetaMenu(lease: lease, guardedEndpoint: endpoint)
+        #if PERSONAL_AGENT_TEST && MOUNTORA_EDIT_COPY
+        if let fixture = args.first {
+            menu.configureEditCopyFixture(mounted: fixture == "--offline-edit-copy-mount")
+        }
+        #endif
         app.delegate = menu
         app.setActivationPolicy(.accessory)
         withExtendedLifetime(menu) { app.run() }
