@@ -2,6 +2,7 @@
 import AppKit
 import CryptoKit
 import Darwin
+import UniformTypeIdentifiers
 
 enum EditCopyError: LocalizedError {
     case selection, incomplete, corrupt, changed, occupied, actionExists
@@ -15,6 +16,25 @@ enum EditCopyError: LocalizedError {
         case .occupied: return "An item already exists at that destination. Choose a fresh filename."
         case .actionExists: return "A Quick Action with this name is already installed in Library/Services."
         }
+    }
+}
+
+enum EditCopyEditor {
+    private static let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app", isDirectory: true)
+
+    static func application(for file: URL) -> URL? {
+        guard let type = try? file.resourceValues(forKeys: [.contentTypeKey]).contentType,
+              let handler = NSWorkspace.shared.urlForApplication(toOpen: file) else { return nil }
+        return application(for: type, defaultHandler: handler)
+    }
+
+    static func application(for type: UTType, defaultHandler: URL) -> URL? {
+        // Use exact text document types. Actionable types can also conform to
+        // text, and Launch Services can associate text with any application.
+        let documents: Set<UTType> = [.plainText, .utf8PlainText, .utf16PlainText, .rtf]
+        guard documents.contains(type), defaultHandler.isFileURL,
+              defaultHandler.resolvingSymlinksInPath().path == textEdit.path else { return nil }
+        return textEdit
     }
 }
 
@@ -333,34 +353,62 @@ extension EditCopyStore {
         } catch EditCopyError.occupied { }
         guard try Data(contentsOf: exported) == edited else { throw EditCopyError.corrupt }
         print("PASS interrupted staging, replacement save, independent edit recovery, and no-clobber export")
+        let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app", isDirectory: true)
+        let otherHandler = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app", isDirectory: true)
+        guard EditCopyEditor.application(for: .plainText, defaultHandler: textEdit) == textEdit,
+              EditCopyEditor.application(for: .plainText, defaultHandler: otherHandler) == nil else {
+            throw EditCopyError.corrupt
+        }
+        for suffix in ["command", "webloc", "dmg", "pkg"] {
+            guard let type = UTType(filenameExtension: suffix),
+                  EditCopyEditor.application(for: type, defaultHandler: textEdit) == nil else {
+                throw EditCopyError.corrupt
+            }
+        }
+        print("PASS automatic opening admits supported text in system TextEdit and rejects other handlers and file types")
     }
 }
 #endif
 
 enum EditCopyQuickAction {
     static func install() throws {
-        let files = FileManager.default
         guard let source = Bundle.main.url(forResource: "EditCopy", withExtension: "workflow"),
               let identifier = Bundle.main.bundleIdentifier else { throw EditCopyError.corrupt }
         let services = URL.libraryDirectory.appendingPathComponent("Services", isDirectory: true)
+        try install(source: source, app: Bundle.main.bundleURL, identifier: identifier, in: services)
+        NSUpdateDynamicServices()
+    }
+
+    private static func install(source: URL, app: URL, identifier: String, in services: URL) throws {
+        let files = FileManager.default
         try files.createDirectory(at: services, withIntermediateDirectories: true)
         let destination = services.appendingPathComponent("Edit a Copy.workflow", isDirectory: true)
-        if let installed = Bundle(url: destination), installed.bundleIdentifier == identifier + ".edit-a-copy" {
-            NSUpdateDynamicServices()
-            return
-        }
         let staging = services.appendingPathComponent(".mountora-action-" + UUID().uuidString, isDirectory: true)
         try files.copyItem(at: source, to: staging)
         defer { try? files.removeItem(at: staging) }
-        try bindWorkflow(at: staging)
+        try bindWorkflow(at: staging, to: app)
+
+        var info = stat()
+        if lstat(destination.path, &info) == 0 {
+            guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid(),
+                  Bundle(url: destination)?.bundleIdentifier == identifier + ".edit-a-copy" else {
+                throw EditCopyError.actionExists
+            }
+            // Replace Mountora's previous workflow atomically. This also
+            // rebinds it when the app runs from a different bundle path.
+            guard renamex_np(staging.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw posixFailure()
+            }
+            return
+        }
+        guard errno == ENOENT else { throw posixFailure() }
         guard renamex_np(staging.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
             if errno == EEXIST { throw EditCopyError.actionExists }
             throw posixFailure()
         }
-        NSUpdateDynamicServices()
     }
 
-    private static func bindWorkflow(at workflow: URL) throws {
+    private static func bindWorkflow(at workflow: URL, to bundle: URL) throws {
         let document = workflow.appendingPathComponent("Contents/Resources/document.wflow")
         let data = try Data(contentsOf: document)
         guard var plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
@@ -368,7 +416,7 @@ enum EditCopyQuickAction {
               var action = entries[0]["action"] as? [String: Any],
               var parameters = action["ActionParameters"] as? [String: Any],
               let fallback = parameters["COMMAND_STRING"] as? String else { throw EditCopyError.corrupt }
-        let app = Bundle.main.bundleURL.path.replacingOccurrences(of: "'", with: "'\\''")
+        let app = bundle.path.replacingOccurrences(of: "'", with: "'\\''")
         // A bundle identifier can also identify other local Mountora builds.
         // Target the app that installed the action while it is still present.
         parameters["COMMAND_STRING"] = """
@@ -384,6 +432,37 @@ enum EditCopyQuickAction {
         let bound = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try bound.write(to: document, options: .atomic)
     }
+
+    #if PERSONAL_AGENT_TEST
+    static func verifyOffline() throws {
+        guard let template = Bundle.main.url(forResource: "EditCopy", withExtension: "workflow"),
+              let identifier = Bundle.main.bundleIdentifier else { throw EditCopyError.corrupt }
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("mountora-action-" + UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? files.removeItem(at: root) }
+        let services = root.appendingPathComponent("Services", isDirectory: true)
+        let installed = services.appendingPathComponent("Edit a Copy.workflow", isDirectory: true)
+        let document = installed.appendingPathComponent("Contents/Resources/document.wflow")
+        let first = root.appendingPathComponent("First Build.app", isDirectory: true)
+        let second = root.appendingPathComponent("Second Build.app", isDirectory: true)
+        try install(source: template, app: first, identifier: identifier, in: services)
+        guard try String(contentsOf: document, encoding: .utf8).contains(first.path) else {
+            throw EditCopyError.corrupt
+        }
+        try install(source: template, app: second, identifier: identifier, in: services)
+        let rebound = try Data(contentsOf: document)
+        let text = String(decoding: rebound, as: UTF8.self)
+        guard text.contains(second.path), !text.contains(first.path) else { throw EditCopyError.corrupt }
+
+        do {
+            try install(source: template, app: first, identifier: "org.example.unrelated", in: services)
+            throw EditCopyError.corrupt
+        } catch EditCopyError.actionExists { }
+        guard try Data(contentsOf: document) == rebound else { throw EditCopyError.corrupt }
+        print("PASS Quick Action reinstallation refreshed the app path and preserved an unrelated workflow")
+    }
+    #endif
 }
 
 private func posixFailure() -> POSIXError {

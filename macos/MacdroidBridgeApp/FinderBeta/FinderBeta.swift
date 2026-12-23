@@ -2163,9 +2163,18 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func openEdit(_ record: EditCopyRecord) throws {
         let file = try editStore.workingURL(record)
-        if !NSWorkspace.shared.open(file) {
+        guard let editor = EditCopyEditor.application(for: file) else {
             NSWorkspace.shared.activateFileViewerSelecting([file])
             notice("The working copy is ready. Choose an editor for it in Finder.")
+            return
+        }
+        NSWorkspace.shared.open([file], withApplicationAt: editor, configuration: .init()) { [weak self] _, error in
+            if error != nil {
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                    self?.notice("The working copy is ready. Choose an editor for it in Finder.")
+                }
+            }
         }
     }
 
@@ -2285,6 +2294,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if PERSONAL_AGENT_TEST && MOUNTORA_EDIT_COPY
         if CommandLine.arguments == [CommandLine.arguments[0], "--offline-edit-copy-check"] {
             try EditCopyStore.verifyOffline()
+            try EditCopyQuickAction.verifyOffline()
             return
         }
         if CommandLine.arguments == [CommandLine.arguments[0], "--offline-edit-copy-install-action"] {

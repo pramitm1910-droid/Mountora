@@ -132,7 +132,6 @@ fi
 set --
 if [ "$mode" = mock ]; then
     "$app/Contents/MacOS/MacdroidBridgeBeta" --offline-eject-check
-    "$app/Contents/MacOS/MacdroidBridgeBeta" --offline-edit-copy-check
     set -- --offline-mock
 fi
 if [ "$mode" = metadata ]; then set -- --metadata; fi
@@ -154,6 +153,9 @@ if [ "$mtp_trial" = 1 ] || [ "$file_preview" = 1 ]; then
 fi
 /usr/bin/codesign --force --sign - --timestamp=none "$app"
 /usr/bin/codesign --verify --strict --deep "$app"
+if [ "$mode" = mock ]; then
+    "$app/Contents/MacOS/MacdroidBridgeBeta" --offline-edit-copy-check
+fi
 if [ "$mode" = downloads ]; then
     test "$("$resources/MacdroidBridgePersonalAgent" --mode-check)" = downloads-only
     exit 0

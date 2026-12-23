@@ -57,7 +57,7 @@ final class MockUSBWriteSession: CandidateWorkerSession, AtomicReplacement, Sent
         self.loseUSBOnInterrupt = loseUSBOnInterrupt
     }
     func seedEditCopies() {
-        for name in ["Edit fixture.txt", "Second edit.txt"] {
+        for name in ["Edit fixture.txt", "Second edit.txt", "Unsupported fixture.webloc"] {
             let object = WriteObject(location: WriteLocation(storage: Self.storage, parent: Self.root),
                                      handle: nextHandle, format: 0x3000, name: name)
             let bytes = Data(("Opened " + name + "\n").utf8)
