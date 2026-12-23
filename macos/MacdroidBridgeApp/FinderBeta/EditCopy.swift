@@ -371,6 +371,17 @@ extension EditCopyStore {
 #endif
 
 enum EditCopyQuickAction {
+    static func selection(from url: URL) -> URL? {
+        let prefix = "mountora-edit-copy://selection#"
+        let target = url.absoluteString
+        guard target.hasPrefix(prefix),
+              target.utf8.count <= prefix.utf8.count + 4 * ((Int(PATH_MAX) + 2) / 3),
+              let bytes = Data(base64Encoded: String(target.dropFirst(prefix.count))),
+              bytes.count < Int(PATH_MAX), !bytes.contains(0),
+              let path = String(data: bytes, encoding: .utf8), path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: false)
+    }
+
     static func install() throws {
         guard let source = Bundle.main.url(forResource: "EditCopy", withExtension: "workflow"),
               let identifier = Bundle.main.bundleIdentifier else { throw EditCopyError.corrupt }
@@ -419,13 +430,7 @@ enum EditCopyQuickAction {
         let app = bundle.path.replacingOccurrences(of: "'", with: "'\\''")
         // A bundle identifier can also identify other local Mountora builds.
         // Target the app that installed the action while it is still present.
-        parameters["COMMAND_STRING"] = """
-        app='\(app)'
-        if [ -d "$app" ]; then
-            exec /usr/bin/open -a "$app" -- "$@"
-        fi
-        \(fallback)
-        """
+        parameters["COMMAND_STRING"] = "mountora_app='\(app)'\n" + fallback
         action["ActionParameters"] = parameters
         entries[0]["action"] = action
         plist["actions"] = entries
@@ -446,6 +451,13 @@ enum EditCopyQuickAction {
         let document = installed.appendingPathComponent("Contents/Resources/document.wflow")
         let first = root.appendingPathComponent("First Build.app", isDirectory: true)
         let second = root.appendingPathComponent("Second Build.app", isDirectory: true)
+        let filename = "/mount/café 50% #1.webloc"
+        let encoded = Data(filename.utf8).base64EncodedString()
+        let target = URL(string: "mountora-edit-copy://selection#" + encoded)!
+        let invalid = URL(string: "mountora-edit-copy://selection#invalid")!
+        guard selection(from: target)?.path == filename, selection(from: invalid) == nil else {
+            throw EditCopyError.corrupt
+        }
         try install(source: template, app: first, identifier: identifier, in: services)
         guard try String(contentsOf: document, encoding: .utf8).contains(first.path) else {
             throw EditCopyError.corrupt

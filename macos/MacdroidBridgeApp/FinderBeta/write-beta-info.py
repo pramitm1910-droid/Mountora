@@ -44,11 +44,15 @@ if file_preview:
         raise SystemExit('File Management Preview requires ADB-only experiments')
     identifier = 'org.macdroidbridge.finder-file-management-preview'
     name = 'Mountora File Management Preview'
-edit_copy_transport = {}
+edit_copy_info = {}
 if personal and (mock or (downloads and not delete_trial)):
     # The WebDAV server binds only IPv4 loopback. Finder volumes use a
     # session-specific display name under the reserved localhost domain.
-    edit_copy_transport = {'NSAppTransportSecurity': {'NSExceptionDomains': {
+    edit_copy_info = {'CFBundleURLTypes': [{
+        'CFBundleURLName': identifier + '.edit-a-copy',
+        'CFBundleURLSchemes': ['mountora-edit-copy'],
+        'CFBundleTypeRole': 'Viewer',
+    }], 'NSAppTransportSecurity': {'NSExceptionDomains': {
         'localhost': {'NSIncludesSubdomains': True, 'NSExceptionAllowsInsecureHTTPLoads': True},
         '127.0.0.1': {'NSExceptionAllowsInsecureHTTPLoads': True},
     }}}
@@ -66,4 +70,4 @@ with open(sys.argv[1], 'xb') as stream:
                            '4c4145ebe2c832f5f587571b9bb519d2b128a607921425318ffbd9c290382c17'}
                           if mtp_trial or file_preview else {}),
                        LSUIElement=True, **({"MountoraUpdateChannel": "beta"} if personal and not downloads else {}),
-                       LSMinimumSystemVersion='26.0', USBBackendKind=backend, **edit_copy_transport), stream)
+                       LSMinimumSystemVersion='26.0', USBBackendKind=backend, **edit_copy_info), stream)

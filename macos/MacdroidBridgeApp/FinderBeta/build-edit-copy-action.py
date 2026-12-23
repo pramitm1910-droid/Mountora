@@ -30,9 +30,17 @@ service = {
 action_path = '/System/Library/Automator/Run Shell Script.action'
 action_info = plistlib.loads(Path(action_path, 'Contents/Info.plist').read_bytes())
 parameters = {**action_info['AMDefaultParameters'], 'inputMethod': 1}
-# Quote every filename as an argument. Mountora validates the selection against
-# its current mount and authenticates the read itself.
-parameters['COMMAND_STRING'] = f'exec /usr/bin/open -b {shlex.quote(identifier)} -- "$@"\n'
+# Pass a selection to Mountora without asking Launch Services to handle its file type.
+parameters['COMMAND_STRING'] = r'''if [ "$#" -ne 1 ]; then
+    /usr/bin/printf '%s\n' 'Select one file on the active Mountora volume.' >&2
+    exit 1
+fi
+selection=$(/usr/bin/printf '%s' "$1" | /usr/bin/base64 | /usr/bin/tr -d '\r\n')
+target="mountora-edit-copy://selection#$selection"
+if [ -n "$mountora_app" ] && [ -d "$mountora_app" ]; then
+    exec /usr/bin/open -a "$mountora_app" -- "$target"
+fi
+''' + f'exec /usr/bin/open -b {shlex.quote(identifier)} -- "$target"\n'
 action = {
     'ActionBundlePath': action_path,
     'ActionName': 'Run Shell Script',

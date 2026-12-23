@@ -2075,7 +2075,8 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     #if MOUNTORA_EDIT_COPY
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard urls.count == 1, let selected = urls.first, selected.isFileURL,
+        guard urls.count == 1, let request = urls.first,
+              let selected = EditCopyQuickAction.selection(from: request),
               let volume, volume.isMounted, !volume.uploadTrial, !sessionFailed,
               !busy, !sleeping, !quitPending else {
             editNotice(EditCopyError.selection)
