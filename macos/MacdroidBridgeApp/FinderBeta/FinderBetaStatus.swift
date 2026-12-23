@@ -149,6 +149,16 @@ final class FinderBetaExclusiveLease {
         return system
     }
     static func lockURL() throws -> URL {
+        #if PERSONAL_AGENT_TEST && MOUNTORA_EDIT_COPY
+        if CommandLine.arguments.contains("--offline-edit-copy-mount") ||
+            CommandLine.arguments.contains("--offline-edit-copy-recover") {
+            let directory = root
+            guard directory.lastPathComponent.hasPrefix("m14-finder-") else {
+                throw FinderBetaError.invalidSession
+            }
+            return directory.appendingPathComponent("fixture-session.lock")
+        }
+        #endif
         guard let path = FinderUSBLease.path() else { throw FinderBetaError.invalidSession }
         return URL(fileURLWithPath: path, isDirectory: false)
     }

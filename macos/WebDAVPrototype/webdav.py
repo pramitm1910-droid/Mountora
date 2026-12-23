@@ -784,6 +784,18 @@ class Handler:
                           {'Accept-Ranges':'none', 'X-Macdroid-Capability':'partial-object-unavailable'})
         headers = {'Content-Type': content_type, 'Accept-Ranges': 'bytes' if range_support else 'none', 'Content-Length': str(count)}
         if ranged: headers['Content-Range'] = f'bytes {offset}-{offset+count-1}/{node.size}'
+        if request.method == 'GET' and request.headers.get('x-mountora-edit-copy') == '1':
+            if ranged or self.authorization is None:
+                raise Failure(400, 'edit copy requires an authenticated full read')
+            identity = node.identity
+            def evidence(values):
+                return hashlib.sha256(json.dumps(values, separators=(',', ':')).encode()).hexdigest()
+
+            # These are observations associated with the streamed node. They
+            # do not give the backend a version-conditional write capability.
+            headers['X-Mountora-Source'] = evidence([
+                identity.generation, identity.namespace, identity.storage, identity.handle,
+            ]) + '.' + evidence([node.content_key, node.size, node.modified, node.format])
         return Response(206 if ranged else 200, headers, node=node, offset=offset, count=count,
                         head=request.method=='HEAD', resource_kind='regular_file',
                         diagnostic_stage='response_prepared', request_id=request.request_id)

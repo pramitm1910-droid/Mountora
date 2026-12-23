@@ -143,6 +143,7 @@ enum PersonalUSBMain {
         let fixture = OrdinaryMockTransport(storageRoot: true, emptyStorageReplies: 1,
                                             capacity: 128_000_000_000, catalogCount: catalogCount,
                                             catalogBulk: catalogCount > 0, secondStorage: true)
+        if environment["MOUNTORA_OFFLINE_EDIT_COPY"] == "1" { fixture.seedEditCopies() }
         try serve(fixture, registryID: 77, token: args[1], output: output, readinessWait: { _ in })
         #endif
         #elseif canImport(IOUSBHost)

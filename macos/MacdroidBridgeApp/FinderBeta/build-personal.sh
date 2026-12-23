@@ -68,6 +68,11 @@ set --
 if [ "$mode" = mock ]; then set -- -D PERSONAL_AGENT_TEST; fi
 if [ "$mode" = metadata ]; then set -- -D PERSONAL_METADATA_VALIDATION; fi
 if [ "$mode" = downloads ]; then set -- -D PERSONAL_READ_ONLY; fi
+edit_copy=0
+if [ "$mode" = mock ] || { [ "$mode" = downloads ] && [ "$delete_trial" = 0 ]; }; then
+    edit_copy=1
+    set -- "$@" -D MOUNTORA_EDIT_COPY
+fi
 if [ "$delete_trial" = 1 ]; then
     cp "$source/WebDAVPrototype/adb_upload_trial.py" \
         "$source/WebDAVPrototype/upload_journal.py" "$resources/"
@@ -122,10 +127,12 @@ fi
     "$installer/Installation.swift" "$installer/MountoraLauncher.swift" "$installer/UpdateActivation.swift" -D MOUNTORA_INSTALL_INTERLOCK \
     "$source/MacdroidBridgeApp/FinderBeta/MountoraUpdater.swift" \
     "$source/MacdroidBridgeApp/FinderBeta/PersonalAttachment.swift" \
+    "$source/MacdroidBridgeApp/FinderBeta/EditCopy.swift" \
     "$source/MTPProbe/Sources/MTPProbeLib/USBTargetSelection.swift" "$source/MTPProbe/Sources/MTPProbeLib/FinderUSBLease.swift" -framework NetFS     -o "$app/Contents/MacOS/MacdroidBridgeBeta"
 set --
 if [ "$mode" = mock ]; then
     "$app/Contents/MacOS/MacdroidBridgeBeta" --offline-eject-check
+    "$app/Contents/MacOS/MacdroidBridgeBeta" --offline-edit-copy-check
     set -- --offline-mock
 fi
 if [ "$mode" = metadata ]; then set -- --metadata; fi
@@ -135,6 +142,10 @@ if [ "$mtp_trial" = 1 ]; then set -- "$@" --mtp-upload-trial; fi
 if [ "$file_preview" = 1 ]; then set -- "$@" --file-management-preview; fi
 if [ "$mode" = beta4 ]; then set -- --beta4; fi
 python3 -B "$source/MacdroidBridgeApp/FinderBeta/write-beta-info.py" "$app/Contents/Info.plist" --personal "$@"
+if [ "$edit_copy" = 1 ]; then
+    python3 -B "$source/MacdroidBridgeApp/FinderBeta/build-edit-copy-action.py" \
+        "$resources/EditCopy.workflow" "$app/Contents/Info.plist"
+fi
 if [ "$mtp_trial" = 1 ] || [ "$file_preview" = 1 ]; then
     digest=$(/usr/bin/plutil -extract MountoraADBUploadAgentSHA256 raw "$app/Contents/Info.plist")
     pinned_agent=${MOUNTORA_BUILD_PINNED_ADB_AGENT:?set the path to the verified Android upload helper}
