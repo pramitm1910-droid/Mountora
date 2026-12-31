@@ -38,8 +38,19 @@
   <main id="main" tabindex="-1">
     <div class="guide-head surface"><div class="wrap"><p class="eyebrow"><a href="./">Home</a> <span aria-hidden="true">/</span> Guide</p><h1>Guide and support</h1></div></div>
     <div class="wrap guide-grid">
-      <nav class="guide-nav" aria-label="On this page"><strong>On this page</strong><a href="#beta-10">Beta 10 installation</a><a href="#beta-9">Beta 9 rollback</a><a href="#beta-5">Older Beta 5 installation</a><a href="#beta-8">Beta 8 reliability preview</a><a href="#beta-6">Beta 6 deletion preview</a><a href="#beta-4">Beta 4 installation</a><a href="#installation">Older Beta 3 installation</a><a href="#upload-safety">Upload safety</a><a href="#compatibility">Compatibility</a><a href="#documentation">Browse in Finder</a><a href="#troubleshooting">Troubleshooting</a><a href="#faq">FAQ</a><a href="#privacy">Privacy</a><a href="#support">Support</a><a href="#security">Security reporting</a></nav>
+      <nav class="guide-nav" aria-label="On this page"><strong>On this page</strong><a href="#build-49">Stable installation</a><a href="#beta-10">Beta 10 rollback</a><a href="#beta-9">Beta 9 rollback</a><a href="#beta-5">Older Beta 5 installation</a><a href="#beta-8">Beta 8 reliability preview</a><a href="#beta-6">Beta 6 deletion preview</a><a href="#beta-4">Beta 4 installation</a><a href="#installation">Older Beta 3 installation</a><a href="#upload-safety">Upload safety</a><a href="#compatibility">Compatibility</a><a href="#documentation">Browse in Finder</a><a href="#troubleshooting">Troubleshooting</a><a href="#faq">FAQ</a><a href="#privacy">Privacy</a><a href="#support">Support</a><a href="#security">Security reporting</a></nav>
       <div class="guide-content">
+        <section id="build-49"><h2>Install stable · 0.2.9 build 49</h2>
+          <p>Requires Apple silicon and macOS 26 or later. <strong>Ad hoc signed and unnotarized. Installation on an independent clean Mac has not been tested.</strong></p>
+          <p><a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/Mountora-0.2.9-49-arm64.dmg">Download stable DMG</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/SHA256SUMS.txt">SHA-256 checksums</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/INSTALLATION.md">Full installation instructions</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.2.9">Release notes</a></p>
+          <ol>
+            <li>In the download folder, run <code>shasum -a 256 Mountora-0.2.9-49-arm64.dmg</code>. Compare the result with <code>SHA256SUMS.txt</code> and stop if they differ.</li>
+            <li>Finish transfers, eject the phone, and quit any older copy of Mountora. Open the DMG, drag <strong>Mountora.app</strong> to Applications, eject the disk image, and open the installed app.</li>
+            <li>If macOS blocks the verified app because it cannot verify the developer, open <strong>System Settings → Privacy &amp; Security</strong>, scroll to the Mountora notice, and click <strong>Open Anyway</strong>. Click <strong>Open</strong> to confirm. Keep Gatekeeper enabled. <a href="https://support.apple.com/en-us/102445#openanyway">Apple’s instructions</a>.</li>
+          </ol>
+          <p>Standard MTP and Hybrid mount Android read-only. To upload new files, authorize USB debugging, install the included Android helper, then choose <strong>Advanced (ADB)</strong> and <strong>Enable New-File Uploads…</strong>. Copy nonempty files up to 8 MiB to <strong>Phone → Download</strong>. Mountora refuses existing destinations. An interruption can leave a partial file on Android.</p>
+          <p>Updates are manual. Keep a previous verified installer for rollback.</p>
+        </section>
         <section id="installation"><h2>Install the older Beta 3 release</h2><p>The Mountora beta installer is ad hoc signed and unnotarized. Independent clean-Mac installation validation of the final Mountora build is pending. Back up important files and begin with disposable copies. <a href="https://github.com/pramitm1910-droid/Mountora/blob/main/CHANGELOG.md">Release history</a>.</p><p class="build-warning"><strong>Build 3 was withdrawn.</strong> Stop transfers on that build and keep your originals. <a href="https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.1">Read the integrity warning</a>.</p>
           <ol>
             <!-- mountora-beta:start -->
@@ -56,7 +67,7 @@
         <section id="upload-safety"><h2>Beta 2 and Beta 3 upload safety</h2>
           <p><strong>Stop using Beta 2 (0.2.4 build 7) and Beta 3 (0.2.5 build 8) for Finder uploads to Android.</strong> A file created at the same destination name by another app during an upload may be overwritten, including during small uploads. If a copy was interrupted or a file changed unexpectedly, stop writes to the affected folder, keep your originals, and verify the destination before retrying or deleting anything.</p>
         </section>
-        <section id="beta-10"><h2>Beta 10 recommended read-only build</h2>
+        <section id="beta-10"><h2>Beta 10 read-only rollback</h2>
           <p>Mountora 0.2.9 build 46 costs ₹0. Requires Apple silicon and macOS 26 or later. <strong>Ad hoc signed and unnotarized. Independent clean-Mac testing is pending.</strong></p>
           <p><a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.10/Mountora-Beta10-0.2.9-46-arm64.dmg">Download DMG</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.10/SHA256SUMS">SHA-256 checksums</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.10/INSTALLATION.md">Installation instructions</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.10">Release notes</a>.</p>
           <ol>
@@ -93,7 +104,7 @@
           <p>Install manually alongside Beta 4. Keep the old app and its rollback data and run one Mountora version at a time. Automatic upgrade acceptance is pending.</p>
         </section>
         <section id="beta-8"><h2>Beta 8 Finder reliability preview</h2>
-          <p>Mountora 0.2.9 build 34 is a separate prerelease for Apple silicon Macs running macOS 26 or later. <a href="#beta-10">Beta 10</a> is the recommended build for daily read-only access.</p>
+          <p>Mountora 0.2.9 build 34 is a separate prerelease for Apple silicon Macs running macOS 26 or later. For daily read-only access, use Standard MTP in the <a href="#build-49">stable release</a>.</p>
           <p><a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.8/Mountora-Beta8-0.2.9-34-arm64.zip">Download Beta 8</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.8/SHA256SUMS">SHA-256 checksum</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.8">Full release notes</a>.</p>
           <h3>Verified fixes</h3>
           <ul>
@@ -107,7 +118,7 @@
         </section>
         <section id="beta-6"><h2>Beta 6 experimental Finder deletion</h2>
           <p><strong>Use only disposable files. Deletion is permanent, with no undo.</strong> A same-path replacement can still race the final check.</p>
-          <p>Apple silicon and macOS 26 or later. Manual installation, ad hoc signed and unnotarized. Independent second-Mac installation testing is pending. Use Beta 10 for daily read-only access.</p>
+          <p>Apple silicon and macOS 26 or later. Manual installation, ad hoc signed and unnotarized. Independent second-Mac installation testing is pending. For daily read-only access, use Standard MTP in the stable release.</p>
           <p>All modes start read-only. Enabling deletion for a session requires Google Platform-Tools and authorized USB debugging, including in Standard and Hybrid. Approve each file after checking its name, Android path and size. Folder deletion and other writes are disabled.</p>
           <p>Eject and quit your current Mountora. Verify the ZIP against its SHA-256 checksum, expand it, then open Mountora Finder Deletion Preview as a separate app from Applications. <a href="https://support.apple.com/en-us/102445#openanyway">Apple’s app-opening guidance</a>.</p>
           <p id="beta-6-guide-download"><a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.6/Mountora-Finder-Deletion-Preview-0.2.9-19-arm64.zip">Download Beta 6 deletion preview</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.6/SHA256SUMS">SHA-256 checksum</a> · <a href="https://github.com/pramitm1910-droid/Mountora/releases/download/v0.1.0-beta.6/MANUAL-MIGRATION.md">Manual migration</a>.</p>
@@ -152,7 +163,7 @@
         </section>
         <section id="faq"><h2>FAQ</h2>
           <details><summary>Will Mountora work with my phone and Mac?</summary><p>Mountora supports compatible Android devices using USB File Transfer (MTP). Tested on selected Android devices. Compatibility with additional models is being evaluated during the public beta. You need Apple silicon and macOS 26 or later.</p><p>Build 7 physical tests covered the Samsung Galaxy S24 FE (SM-S721B) and OPPO CPH2603. Independent clean-Mac installation validation of the final Mountora build is pending. <a href="#compatibility">See the test results</a>.</p><p>Report your Android device model, macOS version and any issues you encountered. <a href="#support">Send compatibility feedback</a>.</p></details>
-          <details><summary>Can I edit phone files from Finder?</summary><p>Beta 4 keeps Android storage read-only. For earlier versions, read the <a href="#upload-safety">Beta 2 and Beta 3 upload warning</a>.</p></details>
+          <details><summary>Can I edit phone files from Finder?</summary><p>Build 49 allows new-file uploads in Advanced ADB. Editing, overwrite, rename, move, and delete are disabled. For earlier versions, read the <a href="#upload-safety">Beta 2 and Beta 3 upload warning</a>.</p></details>
           <details><summary>Do I need Wi-Fi or USB debugging?</summary><p>Standard uses USB File Transfer and a data-capable cable without Wi-Fi or USB debugging. Advanced and Hybrid’s ADB reads require USB debugging and authorization for this Mac.</p></details>
           <details><summary>What if a download is interrupted?</summary><p>Keep the original on Android. Start a fresh copy and verify the destination by SHA-256. Automatic resume is unsupported.</p></details>
         </section>
