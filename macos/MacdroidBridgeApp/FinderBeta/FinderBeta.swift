@@ -561,7 +561,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openItem = add("Open in Finder", #selector(openFinder), to: menu)
         ejectItem = add("Eject", #selector(eject), to: menu)
         #if MOUNTORA_UPLOAD_TRIAL
+        #if MOUNTORA_ADB_CREATE_ONLY
+        uploadTrialItem = add("Enable New-File Uploads…", #selector(confirmUploadTrial), to: menu)
+        #else
         uploadTrialItem = add("Enable Disposable Finder Uploads…", #selector(confirmUploadTrial), to: menu)
+        #endif
         #endif
         #if MOUNTORA_EDIT_COPY
         _ = add("Install Edit a Copy Quick Action…", #selector(installEditCopyAction), to: menu)
@@ -655,7 +659,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func connectionHelp() {
-        #if MOUNTORA_UPLOAD_TRIAL
+        #if MOUNTORA_ADB_CREATE_ONLY
+        let scope = "New-file uploads are available only in Advanced mode. Copy into Phone → Download. Existing Android files cannot be changed from Finder."
+        #elseif MOUNTORA_UPLOAD_TRIAL
         let scope = "Finder cannot delete, move or rename files on Android. Manage existing files on the phone."
         #else
         let scope = "Downloads only."
@@ -974,14 +980,18 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if MOUNTORA_UPLOAD_TRIAL
         if volume?.uploadTrial == true {
             switch (value.state, value.uploadTrialOutcome) {
-            case (.ready, "receiving"): status.title = "Receiving disposable file from Finder…"
-            case (.ready, "sending"): status.title = "Sending disposable file to Android…"
+            case (.ready, "receiving"): status.title = "Receiving file from Finder…"
+            case (.ready, "sending"): status.title = "Sending new file to Android…"
             case (.ready, "verifying"): status.title = "Verifying Android copy by SHA-256…"
             case (.ready, "verified"): status.title = "Upload complete · SHA-256 verified"
             case (.ready, "refused"): status.title = "Upload refused · Destination already exists"
             case (.ready, "failed"): status.title = "Upload interrupted or refused"
             case (.ready, "inspect"): status.title = "Upload unconfirmed · Inspect Download for a partial file"
+            #if MOUNTORA_ADB_CREATE_ONLY
+            case (.ready, _): status.title = "Uploads enabled · New files only"
+            #else
             case (.ready, _): status.title = "Experimental Finder uploads enabled · Disposable files only"
+            #endif
             default: status.title = "Upload session interrupted · Inspect the phone"
             }
         }
@@ -1221,7 +1231,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     #if MOUNTORA_UPLOAD_TRIAL
     private static var adbUploadAgentDigest: String? {
-        #if MOUNTORA_MTP_UPLOAD_TRIAL || MOUNTORA_FILE_MANAGEMENT_PREVIEW
+        #if MOUNTORA_ADB_CREATE_ONLY || MOUNTORA_MTP_UPLOAD_TRIAL || MOUNTORA_FILE_MANAGEMENT_PREVIEW
         return Bundle.main.object(forInfoDictionaryKey: "MountoraADBUploadAgentSHA256") as? String
         #else
         return ProcessInfo.processInfo.environment["MOUNTORA_UPLOAD_AGENT_SHA256"]
@@ -1257,6 +1267,9 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let advancedKey = advancedTarget?.1
         let interface = attachment.interface
         guard modeSwitchAllowed else { return }
+        #if MOUNTORA_ADB_CREATE_ONLY
+        guard mode == .advanced, advancedKey != nil else { return }
+        #else
         if mode == .advanced {
             guard advancedKey != nil else { return }
         } else if mode == .hybrid {
@@ -1266,15 +1279,22 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
         } else { return }
+        #endif
         let alert = NSAlert()
         let digest = Self.adbUploadAgentDigest ?? ""
         guard digest.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else {
-            alert.messageText = "The disposable upload test agent is unavailable"
-            alert.informativeText = "This trial requires the approved Android test executable and its SHA-256 before uploads can be enabled."
+            alert.messageText = "The Android upload helper is unavailable"
+            alert.informativeText = "Install a verified Mountora build containing the Android upload helper."
             alert.runModal()
             return
         }
         alert.alertStyle = .critical
+        #if MOUNTORA_ADB_CREATE_ONLY
+        alert.messageText = "Enable new-file uploads for this session?"
+        alert.informativeText = """
+        Copy nonempty files up to 8 MiB into Phone → Download. Mountora refuses names that already exist and checks the Android copy by SHA-256. The file is visible during transfer. An interruption can leave a partial file on the phone. Check the destination before trying again.
+        """
+        #else
         alert.messageText = mode == .hybrid ? "Enable one experimental Hybrid Finder upload?" : "Enable experimental Finder uploads?"
         let hybridGuidance = mode == .hybrid
             ? " Finder browses over MTP. The same phone’s authorized ADB connection performs the upload. If Finder cannot verify the exact MTP destination afterward, inspect the phone."
@@ -1282,6 +1302,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = """
         Use only disposable, nonempty .bin files up to 8 MiB named Mountora-Upload- followed by 16 to 32 lowercase hexadecimal characters. Copy directly into Phone → Download. Mountora creates a new filename exclusively and verifies the finished file by SHA-256. The file is visible while bytes arrive. Cancellation or disconnection can leave an incomplete file. Check the exact destination before taking any further action. The trial will not retry or remove that file. Manage existing files on the phone.\(hybridGuidance)
         """
+        #endif
         alert.addButton(withTitle: "Keep Read-Only")
         alert.addButton(withTitle: "Enable This Session")
         busy = true
@@ -1682,7 +1703,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let mtpUpload = false
         #endif
         let adbUpload = uploadTrial && advancedADB != nil && expectedInterface == nil
+        #if MOUNTORA_ADB_CREATE_ONLY
+        let hybridUpload = false
+        #else
         let hybridUpload = uploadTrial && hybridReads && expectedInterface != nil && advancedADB == nil && mtpADB != nil
+        #endif
         guard !uploadTrial || hybridUpload || ((mtpUpload || adbUpload) && mtpADB == nil && !hybridReads)
         else { throw FinderBetaError.invalidSession }
         #else
@@ -1735,8 +1760,13 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             worker.environment?["MOUNTORA_ADVANCED_KEY"] = advancedADB.1
             worker.environment?["HOME"] = NSHomeDirectory()
             #if MOUNTORA_UPLOAD_TRIAL
-            if uploadTrial {
+            if adbUpload {
+                #if MOUNTORA_ADB_CREATE_ONLY
+                worker.environment?["MOUNTORA_ADB_CREATE_ONLY"] = "1"
+                worker.environment?["MOUNTORA_VERSIONED_UPLOAD_AGENT"] = "1"
+                #else
                 worker.environment?["MOUNTORA_ADB_UPLOAD_TRIAL"] = "1"
+                #endif
                 worker.environment?["MOUNTORA_UPLOAD_AGENT_SHA256"] = Self.adbUploadAgentDigest
             }
             #endif
@@ -1744,7 +1774,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let mtpADB, let composite {
             if hybridReads { worker.environment?["MOUNTORA_HYBRID_ADB"] = mtpADB.path }
             worker.environment?["MOUNTORA_COMPOSITE_ID"] = composite
-            #if MOUNTORA_UPLOAD_TRIAL
+            #if MOUNTORA_UPLOAD_TRIAL && !MOUNTORA_ADB_CREATE_ONLY
             if hybridUpload {
                 worker.environment?["HOME"] = NSHomeDirectory()
                 worker.environment?["MOUNTORA_HYBRID_UPLOAD_TRIAL"] = "1"

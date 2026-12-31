@@ -1322,7 +1322,7 @@ def reject_legacy_deletion(environment):
         raise Failure(403, 'Android storage cannot condition deletion on source and parent identity')
 
 
-def serve_adb(adb, key, lease, *, upload_trial=False):
+def serve_adb(adb, key, lease, *, upload_trial=False, create_only=False):
     import stat
 
     root = subprocess.check_output(['/usr/bin/getconf', 'DARWIN_USER_TEMP_DIR'],
@@ -1353,11 +1353,14 @@ def serve_adb(adb, key, lease, *, upload_trial=False):
     auth = 'Basic ' + base64.b64encode(b'finder:' + credential[:-1]).decode('ascii')
     host = finder_location_host('Android ADB')
     server_type = ADBFinderServer
-    if upload_trial:
+    if create_only:
+        from adb_upload_trial import CreateOnlyADBServer
+        server_type = CreateOnlyADBServer
+    elif upload_trial:
         from adb_upload_trial import UploadTrialServer
         server_type = UploadTrialServer
     with server_type(device, authorization=auth, authority_host=host) as server:
-        if upload_trial:
+        if upload_trial or create_only:
             server.dav_handler.report_publication = diagnose_upload_publication
         server.record_delivery = device.session_state.record_delivery
         server.record_response = TransferDiagnostics().response
@@ -1369,10 +1372,10 @@ def serve_adb(adb, key, lease, *, upload_trial=False):
                 if command == b'STATUS\n':
                     status = dict(device.session_state.snapshot(), deviceName='Android ADB',
                                   writable=False, readBackend='adb')
-                    if upload_trial:
+                    if upload_trial or create_only:
                         status.update(server.dav_handler.status_fields())
                     print(json.dumps(status), flush=True)
-                elif upload_trial and command == b'INSPECT\n':
+                elif (upload_trial or create_only) and command == b'INSPECT\n':
                     print(json.dumps(server.dav_handler.inspect_upload()), flush=True)
                 elif command == b'SUSPEND\n':
                     device.session_state.stop(StopReason.SLEEP)
@@ -1521,6 +1524,11 @@ if __name__ == '__main__':
                                           or len(sys.argv) != 2 or os.environ.get('MOUNTORA_DOWNLOADS_ONLY') != '1'):
                 raise Failure(503, 'invalid Standard MTP upload trial launch')
             upload_trial = os.environ.pop('MOUNTORA_ADB_UPLOAD_TRIAL', None)
+            create_only = os.environ.pop('MOUNTORA_ADB_CREATE_ONLY', None)
+            if create_only is not None and (create_only != '1' or not adb or upload_trial is not None
+                                            or mtp_upload is not None
+                                            or os.environ.get('MOUNTORA_VERSIONED_UPLOAD_AGENT') != '1'):
+                raise Failure(503, 'invalid ADB-only upload launch')
             if upload_trial is not None and (not adb or upload_trial != '1'):
                 raise Failure(503, 'invalid upload trial launch')
             if adb is not None:
@@ -1530,7 +1538,8 @@ if __name__ == '__main__':
                 if (lease is None or len(sys.argv) != 1 or os.environ.get('MOUNTORA_DOWNLOADS_ONLY') != '1'
                         or not re.fullmatch(r'[0-9a-f]{64}', key)):
                     raise Failure(503, 'invalid ADB launch')
-                serve_adb(adb, key, lease, upload_trial=upload_trial is not None)
+                serve_adb(adb, key, lease, upload_trial=upload_trial is not None,
+                          create_only=create_only is not None)
             else:
                 serve(worker, int(sys.argv[1]) if len(sys.argv) == 2 else None, lease,
                       mtp_upload=mtp_upload is not None)

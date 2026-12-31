@@ -43,6 +43,8 @@ class UploadTrialHandler(ReadOnlyADBHandler):
     parent_identity = staticmethod(identity)
     blocked_outcomes = ('inspect', 'refused', 'verified-stage-retained')
     placeholder_key = None
+    upload_name = staticmethod(FIXTURE.fullmatch)
+    target_guidance = 'use a uniquely named Mountora upload fixture directly in Phone/Download'
 
     def __init__(self, device, **kwargs):
         super().__init__(device, **kwargs)
@@ -113,7 +115,7 @@ class UploadTrialHandler(ReadOnlyADBHandler):
         path = path_parts(request.resource_path) if request.resource_path != '*' else ()
         if on_request_line is not None:
             target = path[-1] if path else ''
-            fixture = len(path) == 3 and path[:2] == ('Phone', 'Download') and FIXTURE.fullmatch(target)
+            fixture = len(path) == 3 and path[:2] == ('Phone', 'Download') and self.upload_name(target)
             frame = ('chunked' if request.headers.get('transfer-encoding') else
                      'provisional' if request.headers.get('content-length') == '0' else
                      'fixed' if 'content-length' in request.headers else 'none')
@@ -145,10 +147,10 @@ class UploadTrialHandler(ReadOnlyADBHandler):
                 response.headers.update({'DAV': '1, 2', 'Allow': ALLOW + ', PUT, LOCK, UNLOCK'})
             return response
         if request.method not in ('PUT', 'LOCK', 'UNLOCK'):
-            raise Failure(403, 'only disposable fixture upload is enabled')
+            raise Failure(403, 'only new-file uploads are enabled')
         if (len(path) != 3 or path[:2] != ('Phone', 'Download') or request.resource_path.endswith('/')
-                or any(not piece.isprintable() for piece in path) or not FIXTURE.fullmatch(path[-1])):
-            raise Failure(403, 'use a uniquely named Mountora upload fixture directly in Phone/Download')
+                or any(not piece.isprintable() for piece in path) or not self.upload_name(path[-1])):
+            raise Failure(403, self.target_guidance)
         if not self._gate.acquire(blocking=False):
             raise Failure(409, 'one upload at a time')
         cancel = cancel or Cancel()
@@ -169,7 +171,7 @@ class UploadTrialHandler(ReadOnlyADBHandler):
             self._outcome, self._received, self._size = 'receiving', 0, None
             try:
                 with self.metadata.request_context(cancel):
-                    return self._put_fixture(path, stream, request, cancel, allow_upload_streaming)
+                    return self._put_new_file(path, stream, request, cancel, allow_upload_streaming)
             except (Failure, OSError, subprocess.SubprocessError):
                 if self._outcome == 'receiving':
                     self._outcome = 'failed'
@@ -190,7 +192,7 @@ class UploadTrialHandler(ReadOnlyADBHandler):
             raise Failure(412, 'the destination already exists')
         return parent
 
-    def _put_fixture(self, path, stream, request, cancel, allow_upload_streaming):
+    def _put_new_file(self, path, stream, request, cancel, allow_upload_streaming):
         headers = request.headers
         encoding = headers.get('transfer-encoding')
         if (encoding is not None and (encoding.lower() != 'chunked' or 'content-length' in headers)
@@ -206,7 +208,7 @@ class UploadTrialHandler(ReadOnlyADBHandler):
         size = int(length)
         self._size = size
         if size > LIMIT:
-            raise Failure(413, 'disposable fixture limit is 8 MiB')
+            raise Failure(413, 'upload limit is 8 MiB')
         if not self.metadata.connected():
             raise Failure(503, 'authorized upload transport is no longer available')
         parent = self._target(path)
@@ -266,7 +268,7 @@ class UploadTrialHandler(ReadOnlyADBHandler):
     def _helper_command(self, path, record):
         digest = os.environ.get('MOUNTORA_UPLOAD_AGENT_SHA256', '')
         if not SHA256.fullmatch(digest):
-            raise Failure(503, 'the approved disposable Android test agent is unavailable')
+            raise Failure(503, 'the pinned Android upload helper is unavailable')
         versioned = os.environ.get('MOUNTORA_VERSIONED_UPLOAD_AGENT') == '1'
         path_to_agent = f'{AGENT}.{digest}/helper' if versioned else AGENT
         agent = quote(path_to_agent)
@@ -323,8 +325,8 @@ class UploadTrialHandler(ReadOnlyADBHandler):
                 if phase not in NEEDS_INSPECTION:
                     return {'state': phase or 'none'}
                 name = record.get('name', '')
-                if not isinstance(name, str) or not FIXTURE.fullmatch(name):
-                    raise Failure(409, 'record does not identify a disposable file')
+                if not isinstance(name, str) or not self.upload_name(name):
+                    raise Failure(409, 'record does not identify an allowed upload name')
                 cancel = Cancel()
                 with self.upload_device.request_context(cancel):
                     self._verify(('Phone', 'Download', name), record, cancel)
@@ -398,3 +400,20 @@ class UploadTrialHandler(ReadOnlyADBHandler):
 
 class UploadTrialServer(ADBFinderServer):
     handler_type = UploadTrialHandler
+
+class CreateOnlyADBHandler(UploadTrialHandler):
+    target_guidance = 'copy a new file directly into Phone/Download'
+
+    @staticmethod
+    def upload_name(name):
+        return (bool(name) and not name.startswith('.') and name.isprintable()
+                and not any(character in name for character in '/\\:*?"<>|')
+                and len(name.encode('utf-8')) <= 255)
+
+    @staticmethod
+    def _new_journal():
+        return UploadJournal(Path.home() / '.mountora-adb-uploads')
+
+
+class CreateOnlyADBServer(UploadTrialServer):
+    handler_type = CreateOnlyADBHandler

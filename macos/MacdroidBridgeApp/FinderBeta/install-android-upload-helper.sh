@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run explicitly from the verified Beta 7 app. Requires one authorized USB phone.
+# Run explicitly from the verified Mountora app. Requires one authorized USB phone.
 set -eu
 
 fail() {

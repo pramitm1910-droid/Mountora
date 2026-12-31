@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from hashlib import sha256
 import plistlib
 from pathlib import Path
 import sys
@@ -10,6 +11,7 @@ downloads = '--downloads' in sys.argv[2:]
 delete_trial = '--delete-trial' in sys.argv[2:]
 mtp_trial = '--mtp-upload-trial' in sys.argv[2:]
 file_preview = '--file-management-preview' in sys.argv[2:]
+adb_create_only = '--adb-create-only' in sys.argv[2:]
 identifier = 'org.macdroidbridge.finder-beta'
 backend = 'validation'
 if personal:
@@ -44,8 +46,16 @@ if file_preview:
         raise SystemExit('File Management Preview requires ADB-only experiments')
     identifier = 'org.macdroidbridge.finder-file-management-preview'
     name = 'Mountora File Management Preview'
+adb_upload_info = {}
+if adb_create_only:
+    if not personal or not downloads or delete_trial or file_preview or mtp_trial or mock or metadata:
+        raise SystemExit('Create-only ADB uploads require the standalone downloads build')
+    identifier = 'org.macdroidbridge.mountora'
+    name = 'Mountora'
+    helper = Path(sys.argv[1]).parent / 'Resources/mountora-exclusive-upload-probe'
+    adb_upload_info['MountoraADBUploadAgentSHA256'] = sha256(helper.read_bytes()).hexdigest()
 edit_copy_info = {}
-if personal and (mock or (downloads and not delete_trial)):
+if personal and (mock or (downloads and not delete_trial and not adb_create_only)):
     # The WebDAV server binds only IPv4 loopback. Finder volumes use a
     # session-specific display name under the reserved localhost domain.
     edit_copy_info = {'CFBundleURLTypes': [{
@@ -62,12 +72,12 @@ with open(sys.argv[1], 'xb') as stream:
                        CFBundleName=name, CFBundleDisplayName=name,
                        **({'CFBundleIconFile': 'Mountora.icns'} if (Path(sys.argv[1]).parent / 'Resources/Mountora.icns').is_file() else {}), NSHumanReadableCopyright='© 2026 Pramit M',
                        CFBundleExecutable='MacdroidBridgeBeta', CFBundlePackageType='APPL',
-                       CFBundleVersion='34' if file_preview else '31' if mtp_trial else '21' if delete_trial else ('12' if '--beta4' in sys.argv[2:] else ('9' if personal else '7')),
-                       CFBundleShortVersionString='0.2.9' if delete_trial or '--beta4' in sys.argv[2:] else ('0.2.6' if personal else '0.2.4'),
+                       CFBundleVersion='49' if adb_create_only else '34' if file_preview else '31' if mtp_trial else '21' if delete_trial else ('12' if '--beta4' in sys.argv[2:] else ('9' if personal else '7')),
+                       CFBundleShortVersionString='0.2.9' if adb_create_only or delete_trial or '--beta4' in sys.argv[2:] else ('0.2.6' if personal else '0.2.4'),
                        **({'MountoraADBUploadAgentSHA256':
                            '6402566fb14af6ef8d63bae8dc27322a8627a02e2e89e9c6ff53b11cd9659659'
                            if file_preview else
                            '4c4145ebe2c832f5f587571b9bb519d2b128a607921425318ffbd9c290382c17'}
                           if mtp_trial or file_preview else {}),
                        LSUIElement=True, **({"MountoraUpdateChannel": "beta"} if personal and not downloads else {}),
-                       LSMinimumSystemVersion='26.0', USBBackendKind=backend, **edit_copy_info), stream)
+                       LSMinimumSystemVersion='26.0', USBBackendKind=backend, **adb_upload_info, **edit_copy_info), stream)

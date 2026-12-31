@@ -1,4 +1,4 @@
-/* Experimental device agent. This is not shipped or installed by Mountora. */
+/* Android exclusive-create helper and standalone publication trials. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -185,7 +185,7 @@ static int probe_publication(int stage) {
     return result;
 }
 
-/* The disposable fallback makes the final name visible as soon as it
+/* Direct exclusive creation makes the final name visible as soon as it
  * exists. Never reopen it for writing or remove it on any outcome. */
 static int exclusive_create(const char *directory, const char *name,
                             const char *expected_parent, const char *declared_size) {
@@ -193,10 +193,19 @@ static int exclusive_create(const char *directory, const char *name,
     errno = 0;
     uintmax_t size = strtoumax(declared_size, &end, 10);
     size_t name_length = strlen(name);
-    if (errno || !*declared_size || *end || size == 0 || size > 8 * 1024 * 1024 ||
-        name_length < 36 || name_length > 52 || strncmp(name, "Mountora-Upload-", 16) ||
+    if (errno || !*declared_size || *end || size == 0 || size > 8 * 1024 * 1024) return 2;
+#ifdef MOUNTORA_ADB_CREATE_ONLY
+    if (!safe_component(name) || name[0] == '.' || name_length > 255 ||
+        strpbrk(name, "\\:*?\"<>|")) return 2;
+    for (size_t index = 0; index < name_length; index++) {
+        unsigned char byte = (unsigned char)name[index];
+        if (byte < 32 || byte == 127) return 2;
+    }
+#else
+    if (name_length < 36 || name_length > 52 || strncmp(name, "Mountora-Upload-", 16) ||
         strcmp(name + name_length - 4, ".bin") ||
         strspn(name + 16, "0123456789abcdef") != name_length - 20) return 2;
+#endif
 #if defined(__ANDROID__)
     if (strcmp(directory, "/storage/emulated/0/Download")) return 2;
 #endif
@@ -268,6 +277,9 @@ int main(int argc, char **argv) {
             sigaction(SIGINT, &stop, NULL)) return 1;
         return exclusive_create(argv[2], argv[3], argv[4], argv[5]);
     }
+#ifdef MOUNTORA_ADB_CREATE_ONLY
+    return 2;
+#endif
     int anonymous = argc == 4 && strcmp(argv[1], "--anonymous-trial") == 0;
     if (anonymous) { --argc; ++argv; }
     if (argc != 3 || !safe_component(argv[2])) {

@@ -1,5 +1,28 @@
 # Building Mountora
 
+## ADB new-file upload candidate
+
+Build this profile on Apple silicon with macOS 26 or later, Zig 0.15.2, and the reviewed CPython 3.14.11 runtime. Use an empty output directory. For a previously verified app with a staged runtime that includes `fcntl`, use its `Contents/Resources/PythonRuntime` directory and set `MOUNTORA_REUSE_STAGED_RUNTIME=1`.
+
+```sh
+out=$(mktemp -d)
+MACDROIDBRIDGE_PYTHON_FRAMEWORK=/absolute/path/to/Python.framework/Versions/3.14 \
+  MOUNTORA_BUILD_ADB_CREATE_ONLY=1 \
+  sh macos/MacdroidBridgeApp/FinderBeta/build-personal.sh "$out" downloads
+codesign --verify --deep --strict "$out/payload/Mountora.app"
+```
+
+The candidate mounts Android storage read-only by default. Standard and Hybrid remain read-only. To qualify uploads, connect an arm64 Android phone by USB, authorize USB debugging, and install the helper from the verified app with Google Platform-Tools.
+
+```sh
+sh "/Applications/Mountora.app/Contents/Resources/install-android-upload-helper.sh" \
+  /absolute/path/to/platform-tools/adb
+```
+
+Choose **Advanced**, then **Enable New-File Uploads…**. Copy a nonempty file up to 8 MiB into **Phone → Download**. The app refuses existing names and verifies the final file by SHA-256. Overwrite, editor saves, rename, move, delete, and folder creation are disabled. Cancellation or disconnect can leave a partial file visible on Android. The recovery journal is under `~/.mountora-adb-uploads`. Keep the source if the upload result is uncertain.
+
+This build is ad hoc signed. Before a stable release, qualify the exact build on supported Android hardware, including successful Finder uploads, existing-name conflicts, disconnect recovery, and read-only MTP. Sign and notarize the final distribution image and check it on a clean Mac.
+
 ## Beta 9 · Recommended read-only build 45
 
 [The source snapshot](releases/beta9/source) contains the first-party build inputs from revision `9cfa8ebcc31b77612c6798fe20e247ef8f9ec431`. The versioned directory keeps those inputs separate from ongoing development under `macos/`. The release tag predates the source import. See [release provenance](BETA-9.md).

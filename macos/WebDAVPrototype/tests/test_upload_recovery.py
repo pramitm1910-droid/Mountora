@@ -6,9 +6,58 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from adb_upload_trial import UploadTrialHandler
+from adb_upload_trial import CreateOnlyADBHandler, UploadTrialHandler
 from upload_journal import UploadJournal
-from webdav import Failure
+from webdav import Failure, Listing, Node, State
+
+
+class CreateOnlyADBTests(unittest.TestCase):
+    def setUp(self):
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        journal = UploadJournal(Path(scratch.name) / 'journal')
+        self.device = MagicMock(key='synthetic')
+        self.device.resolve.return_value = Node('download', 'Download', True, None, None)
+        self.device.children.return_value = Listing(State.EMPTY_SUCCESS, ())
+        with patch.object(CreateOnlyADBHandler, '_new_journal', return_value=journal):
+            self.handler = CreateOnlyADBHandler(self.device, authorization='Basic fixture', authority='localhost')
+        self.handler.parent_identity = lambda _: '1:2'
+        self.handler._publish = MagicMock()
+
+    def dispatch(self, method='PUT', path='/Phone/Download/My%20photo.jpg', extra=''):
+        head = (f'{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic fixture\r\n'
+                f'Content-Length: 3\r\n{extra}\r\n')
+        return self.handler.dispatch(BytesIO(head.encode() + b'jpg'))
+
+    def test_ordinary_file_reaches_exclusive_publisher(self):
+        self.assertEqual(self.dispatch().status, 201)
+        path, _, record, _ = self.handler._publish.call_args.args
+        self.assertEqual(path, ('Phone', 'Download', 'My photo.jpg'))
+        self.assertEqual(record['sha256'], sha256(b'jpg').hexdigest())
+
+    def test_existing_name_and_case_normalization_aliases_are_refused(self):
+        for name, path in [('My photo.jpg', '/Phone/Download/My%20photo.jpg'),
+                           ('MY PHOTO.JPG', '/Phone/Download/My%20photo.jpg'),
+                           ('café.jpg', '/Phone/Download/cafe%CC%81.jpg')]:
+            with self.subTest(name=name):
+                node = Node('existing', name, False, 10, None)
+                self.device.children.return_value = Listing(State.COMPLETE, (node,))
+                with self.assertRaises(Failure) as error:
+                    self.dispatch(path=path)
+                self.assertEqual(error.exception.status, 412)
+        self.handler._publish.assert_not_called()
+
+    def test_other_mutations_and_overwrite_requests_are_refused(self):
+        for method in ('COPY', 'MOVE', 'DELETE', 'MKCOL', 'PATCH', 'PROPPATCH'):
+            with self.subTest(method=method), self.assertRaises(Failure) as error:
+                self.dispatch(method)
+            self.assertEqual(error.exception.status, 403)
+        for header in ('If-Match: "existing"', 'Overwrite: T', 'Content-Range: bytes 0-2/3'):
+            with self.subTest(header=header), self.assertRaises(Failure) as error:
+                self.dispatch(extra=header + '\r\n')
+            self.assertEqual(error.exception.status, 400)
+        self.handler._publish.assert_not_called()
+
 
 
 class RecoveryTests(unittest.TestCase):
