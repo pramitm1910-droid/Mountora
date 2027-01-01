@@ -5,21 +5,26 @@
 
 # <img src="docs/website/mountora-mark.svg" alt="" width="31"> Mountora
 
-Browse Android storage in Finder over USB. Standard MTP and Hybrid mount Android read-only. Advanced ADB supports opt-in uploads of new files. No account or telemetry is required.
+Browse Android storage in Finder over USB. Standard MTP and Hybrid mount Android read-only. Advanced ADB supports direct uploads of new files from Finder. No account or telemetry is required.
 
 [Compatibility](COMPATIBILITY.md) · [Setup guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Architecture](docs/ARCHITECTURE.md)
 
 > [!WARNING]
 > **Beta 2 and Beta 3 upload safety.** Stop using Beta 2 (0.2.4 build 7) and Beta 3 (0.2.5 build 8) to upload files to Android via Finder. A file created at the same destination name by another app during an upload may be overwritten, even during small uploads. If an upload was interrupted or a file changed unexpectedly, stop writes to the affected folder, keep your originals, and verify the destination before retrying or deleting anything.
 
-## Download stable · 0.2.9 build 49
+## Download stable · 0.2.10 build 51
 
-[**Download the stable DMG**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/Mountora-0.2.9-49-arm64.dmg) · [SHA-256 checksums](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/SHA256SUMS.txt) · [Installation guide](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/INSTALLATION.md) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.2.9)
+[**Download the stable DMG**](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.10/Mountora-0.2.10-51-arm64.dmg) · [SHA-256 checksums](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.10/SHA256SUMS.txt) · [Installation guide](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.10/INSTALLATION.md) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.2.10)
 
-**Ad hoc signed and unnotarized. Installation on an independent clean Mac has not been tested.** Requires Apple silicon and macOS 26 or later. Verify the checksum before opening the DMG. If macOS blocks the verified app, follow [Apple’s app-specific Open Anyway steps](https://support.apple.com/en-us/102445#openanyway).
+**Ad hoc signed and unnotarized. Installation on an independent clean Mac has not been tested.** Requires Apple silicon and macOS 26 or later.
 
-- **Standard MTP** and **Hybrid** support browsing and downloads in Finder.
-- **Advanced ADB** supports new-file uploads after you authorize USB debugging, install the included helper, and enable uploads for the session. Copy nonempty files up to 8 MiB into **Phone → Download**. Existing destinations are refused. Overwrite, editing, rename, move, delete, and folder creation are disabled.
+1. Verify the DMG against the SHA-256 checksum. Open the DMG, drag **Mountora.app** to **Applications**, and try to open the app.
+2. If macOS blocks the verified app because it cannot verify the developer, go to **System Settings → Privacy & Security**, scroll to the Mountora notice, choose **Open Anyway**, then confirm with **Open**. [Apple’s instructions](https://support.apple.com/en-us/102445#openanyway)
+
+- **Standard (MTP)** and **Hybrid** support browsing and downloads in Finder with read-only mounts.
+- **Advanced (ADB)** supports new-file uploads after you authorize USB debugging and install the included helper. Copy nonempty files up to 8 MiB directly into **Phone → Download** without a session prompt. Overwrite, editing, rename, move, delete, and folder creation are disabled.
+
+**Verified in Finder on a Galaxy S24 FE with macOS 26.6.2.** Standard MTP mounted read-only after a USB reconnect. Finder disabled Paste, a direct write failed, and the test file was absent on Android. A separate Build 51 check confirmed that an Advanced ADB upload completed without a session prompt and matched the Mac original by SHA-256. [Test details](CHANGELOG.md#stable--0210-build-51--2027-01-01)
 
 [![CI](https://github.com/pramitm1910-droid/Mountora/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pramitm1910-droid/Mountora/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/pramitm1910-droid/Mountora/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/pramitm1910-droid/Mountora/actions/workflows/security.yml)
@@ -28,7 +33,7 @@ Browse Android storage in Finder over USB. Standard MTP and Hybrid mount Android
 
 [Website](https://pramitm1910-droid.github.io/Mountora/) · [Guide](https://pramitm1910-droid.github.io/Mountora/guide.html) · [Compatibility](COMPATIBILITY.md) · [Release history](CHANGELOG.md)
 
-[Build 49 source](https://github.com/pramitm1910-droid/Mountora/tree/v0.2.9) · [Build 49 instructions](https://github.com/pramitm1910-droid/Mountora/blob/v0.2.9/BUILD.md#adb-new-file-upload-candidate) · [Build 45 source](releases/beta9/source) · [Release provenance](BETA-9.md) · [Earlier read-only Beta 5](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.5)
+[Build 51 source](https://github.com/pramitm1910-droid/Mountora/tree/v0.2.10) · [Build 51 build instructions](https://github.com/pramitm1910-droid/Mountora/blob/v0.2.10/BUILD.md) · [Build 45 source](releases/beta9/source) · [Release provenance](BETA-9.md) · [Earlier read-only Beta 5](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.5)
 
 ## Beta 9 read-only rollback · 0.2.9 build 45
 
