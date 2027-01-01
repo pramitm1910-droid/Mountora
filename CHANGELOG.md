@@ -1,8 +1,22 @@
 # Mountora changelog
 
-[Download the recommended read-only Beta 9](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.1.0-beta.9). Stable is unavailable. Earlier builds are historical records. The build 3 installer was withdrawn.
+[Download Mountora stable · 0.2.9 build 49](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.2.9). Earlier builds are historical records. The build 3 installer was withdrawn.
 
 Mountora began as MacdroidBridge. The milestones below summarize checkpoints backed by repository or archive records. Source dates refer to commits. Package dates refer to retained archives. Public release times come from GitHub and are given in UTC. A version number by itself does not establish a public release.
+
+## Stable · 0.2.9 build 49 · 2026-12-31
+
+[DMG](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/Mountora-0.2.9-49-arm64.dmg) · [SHA-256 checksums](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/SHA256SUMS.txt) · [Installation guide](https://github.com/pramitm1910-droid/Mountora/releases/download/v0.2.9/INSTALLATION.md) · [Release notes](https://github.com/pramitm1910-droid/Mountora/releases/tag/v0.2.9) · [Tagged source](https://github.com/pramitm1910-droid/Mountora/tree/v0.2.9)
+
+Standard MTP and Hybrid mount Android storage read-only. Advanced ADB supports opt-in uploads of new, nonempty files up to 8 MiB into **Phone → Download** after USB debugging is authorized and the upload helper is installed. Overwrite, editing, rename, move, delete, and folder creation are disabled.
+
+On a Samsung Galaxy S24 FE with macOS 26.6.2, the live Finder tests used the packaged Build 49 service and a separate test launcher on the development Mac.
+
+- **New ADB upload.** Finder copied a disposable file to Android, and the phone's SHA-256 matched the Mac original.
+- **ADB overwrite protection.** Finder refused a same-name replacement with a permissions error. The Android original's SHA-256 stayed the same.
+- **Standard MTP.** Finder browsed a read-only mount and disabled Paste. A direct file creation failed with a read-only filesystem error, and the fixture was absent on Android.
+
+The DMG is **ad hoc signed and unnotarized**. Installation on an independent clean Mac and startup through the app menu have not been verified. Verify the checksum before opening the DMG. If macOS blocks the verified app, the installation guide describes the app-specific **Open Anyway** steps.
 
 ## Beta 9 · 0.2.9 build 45
 
