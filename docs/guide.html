@@ -50,11 +50,12 @@
             <li>If macOS blocks the verified app because it cannot verify the developer, open <strong>System Settings → Privacy &amp; Security</strong>, scroll to the Mountora notice, and click <strong>Open Anyway</strong>. Click <strong>Open</strong> to confirm. Keep Gatekeeper enabled. <a href="https://support.apple.com/en-us/102445#openanyway">Apple’s instructions</a>.</li>
           </ol>
           <p>Standard MTP and Hybrid mount Android read-only. To upload new files, authorize USB debugging, install the included Android helper, then choose <strong>Advanced (ADB)</strong> and open the phone in Finder. Copy nonempty files up to 8 MiB directly into <strong>Phone → Download</strong> without a session prompt. Mountora refuses existing destinations. An interruption can leave a partial file on Android.</p>
-          <h3 id="build-51-finder">Verified in Finder</h3>
-          <p>Tests used a Samsung Galaxy S24 FE and a development Mac running macOS 26.6.2.</p>
+          <h3 id="build-51-finder">Fresh install and Finder results</h3>
+          <p>We removed the previous app and reinstalled Build 51 from the checksum-verified GitHub DMG on macOS 26.6.2 with a Samsung Galaxy S24 FE. Mountora preferences, USB debugging authorization, and the Android helper were already in place.</p>
           <ul>
-            <li><strong>Standard (MTP).</strong> The release build mounted Android read-only after a USB reconnect. Finder disabled Paste, a direct write failed with a read-only filesystem error, and the test file was absent on Android.</li>
-            <li><strong>Advanced (ADB).</strong> In a separate Build 51 test, Finder uploaded a new file without a session prompt. Its SHA-256 matched the Mac original.</li>
+            <li><strong>Open Anyway worked.</strong> We applied download quarantine to test first launch. macOS blocked the app and opened it after we chose Open Anyway and authenticated. Gatekeeper stayed enabled.</li>
+            <li><strong>Advanced (ADB).</strong> Finder uploaded a new file without an enable-uploads prompt. The Android copy matched the Mac original by SHA-256.</li>
+            <li><strong>Standard (MTP).</strong> After a USB reconnect, Finder mounted the phone read-only and disabled Paste. A direct write returned a read-only filesystem error, and the test file was absent on Android.</li>
           </ul>
           <p>Updates are manual. Keep a previous verified installer for rollback.</p>
         </section>
