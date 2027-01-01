@@ -10,10 +10,11 @@ Mountora began as MacdroidBridge. The milestones below summarize checkpoints bac
 
 Advanced (ADB) now accepts new-file uploads directly from Finder once USB debugging is authorized and the included helper is installed. The limit is 8 MiB per nonempty file in **Phone → Download**. Overwrite, editing, rename, move, delete, and folder creation are disabled. Standard (MTP) and Hybrid mount Android read-only.
 
-The Finder checks used a Samsung Galaxy S24 FE and a development Mac running macOS 26.6.2.
+We removed the previous app and reinstalled Build 51 from the checksum-verified GitHub DMG. The test used macOS 26.6.2 and a Samsung Galaxy S24 FE. Mountora preferences, USB debugging authorization, and the Android upload helper were already in place.
 
-- **Standard (MTP).** The installed release build mounted Android read-only after a USB reconnect. Finder disabled Paste. A direct file creation returned a read-only filesystem error, and the test file was absent on Android.
-- **Advanced (ADB).** In a separate Build 51 test, Finder uploaded a new file without a session prompt. Its SHA-256 matched the Mac original.
+- **Open Anyway.** We applied download quarantine to test first launch. macOS blocked the app and opened it after we chose Open Anyway and authenticated. Gatekeeper stayed enabled.
+- **Advanced (ADB).** Finder uploaded a new file without an enable-uploads prompt. The Android copy matched the Mac original by SHA-256.
+- **Standard (MTP).** After a USB reconnect, Android mounted read-only. Finder disabled Paste, direct file creation returned a read-only filesystem error, and the test file was absent on Android.
 
 The DMG is **ad hoc signed and unnotarized**. **Installation on an independent clean Mac has not been tested.**
 
