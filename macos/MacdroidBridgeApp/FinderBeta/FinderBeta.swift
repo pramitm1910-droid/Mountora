@@ -669,7 +669,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notice("""
         Standard · Unlock Android, use a data cable, select File Transfer and allow access. Open in Finder. USB debugging is unnecessary.
 
-        Advanced · Authorize this Mac for USB debugging, then open Android shared storage in Finder. Mountora looks for Google’s adb in standard installation locations.
+        Advanced · Authorize this Mac for USB debugging. Use the connection actions in the Mountora menu to open Android shared storage in Finder. Mountora looks for Google’s adb in standard installation locations.
 
         Hybrid · Connect as in Standard. Authorized ADB can assist eligible reads. Finder still works over MTP when ADB is unavailable.
 
@@ -1098,9 +1098,16 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         adbDownloadItem.isHidden = connectionMode != .advanced
         adbDownloadItem.title = adbTask == nil ? "Download from Android…" : "Cancel Download"
         adbDownloadItem.isEnabled = adbTask != nil || modeSwitchAllowed
+        #if MOUNTORA_ADB_CREATE_ONLY
+        retryItem.title = connectionMode == .advanced ? "Connect Read-Only" : "Manual Retry"
+        #endif
         if connectionMode == .advanced {
             retryItem.isHidden = volume != nil
+            #if MOUNTORA_ADB_CREATE_ONLY
+            retryItem.isEnabled = modeSwitchAllowed && advancedTarget != nil
+            #else
             retryItem.isEnabled = canStart
+            #endif
         }
         #if MOUNTORA_UPLOAD_TRIAL
         #if MOUNTORA_MTP_UPLOAD_TRIAL
@@ -1142,13 +1149,24 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.scanningAttachment = false
                 guard self.connectionMode == .advanced, !self.sleeping, !self.quitPending else { return }
+                #if MOUNTORA_ADB_CREATE_ONLY
+                // Ignore probes that finish while a consent dialog, mount, or eject is in progress.
+                guard !self.busy else { return }
+                #endif
                 if let adb, answer?.status == 0, let key, key.count == 64 {
-                    if self.volume != nil, !self.awaitingFinderEject, self.advancedTarget?.1 != key {
+                    let targetChanged = self.advancedTarget?.1 != key
+                    if self.volume != nil, !self.awaitingFinderEject, targetChanged {
                         self.updateStatus(FinderBetaStatus(state: .usbLost))
                         self.eject()
                     }
                     self.advancedTarget = (adb, key)
+                    #if MOUNTORA_ADB_CREATE_ONLY
+                    if self.volume == nil, targetChanged, !self.sessionFailed {
+                        self.status.title = "ADB ready · Connect Read-Only or Enable New-File Uploads"
+                    }
+                    #else
                     if self.volume == nil { self.startConnection(automatic: true) }
+                    #endif
                 } else {
                     self.advancedTarget = nil
                     self.advancedAttempt = nil
@@ -1306,12 +1324,23 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.addButton(withTitle: "Keep Read-Only")
         alert.addButton(withTitle: "Enable This Session")
         busy = true
+        #if MOUNTORA_ADB_CREATE_ONLY
+        mountLog.info("stage=adb_upload outcome=confirming")
+        #endif
         let consent = alert.runModal() == .alertSecondButtonReturn
         busy = false
         refreshActions()
+        #if MOUNTORA_ADB_CREATE_ONLY
+        if consent { mountLog.info("stage=adb_upload outcome=confirmed") }
+        #endif
         guard consent, modeSwitchAllowed, connectionMode == mode else { return }
         if mode == .advanced {
-            guard advancedTarget?.1 == advancedKey else { return }
+            guard advancedTarget?.1 == advancedKey else {
+                #if MOUNTORA_ADB_CREATE_ONLY
+                status.title = "ADB connection changed · Enable uploads again"
+                #endif
+                return
+            }
         } else {
             guard attachment.interface == interface else { return }
         }
@@ -1347,7 +1376,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let selected = attachment.admit(automatic: automatic) else { return }
             expected = selected
         }
-        mountLog.info("stage=mount_attempt automatic=\(automatic, privacy: .public)")
+        mountLog.info("stage=mount_attempt automatic=\(automatic, privacy: .public) uploads=\(uploadTrial, privacy: .public)")
         #else
         let expected: UInt64? = nil
         #endif
