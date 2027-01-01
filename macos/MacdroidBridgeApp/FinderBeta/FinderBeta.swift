@@ -265,8 +265,9 @@ struct FinderVolume {
         for mount in mounts {
             let directory = mount.path.deletingLastPathComponent()
             guard mount.path.lastPathComponent == "Android",
-                  directory.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path == root.path,
-                  directory.lastPathComponent.hasPrefix(prefix) else { continue }
+                  directory.lastPathComponent.hasPrefix(prefix),
+                  directory.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path == root.path
+            else { continue }
             var info = stat()
             guard lstat(directory.path, &info) == 0, isPrivate(info),
                   let record = FinderBetaMountRecord.read(from: directory),
@@ -482,7 +483,8 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var sessionFailed = false
     private var awaitingFinderEject = false
     private let guardedEndpoint: FinderEndpoint?
-    private let lease: FinderBetaExclusiveLease
+    private var lease: FinderBetaExclusiveLease?
+    private var preparingStartup = false
     private var control = Data()
     #if PERSONAL_USE
     private static let safetyVersion = 2
@@ -514,12 +516,16 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let personal = false
     #endif
 
-    init(lease: FinderBetaExclusiveLease, guardedEndpoint: FinderEndpoint? = nil) {
+    init(lease: FinderBetaExclusiveLease? = nil, guardedEndpoint: FinderEndpoint? = nil) {
         self.lease = lease
         self.guardedEndpoint = guardedEndpoint
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        finishLaunching(recover: Self.recoverStartupLease)
+    }
+
+    private func finishLaunching(recover: @escaping () throws -> FinderBetaExclusiveLease) {
         let bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menuIcon = Bundle.main.url(forResource: "MenuBarTemplate", withExtension: "png")
             .flatMap { NSImage(contentsOf: $0) }
@@ -604,6 +610,50 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyAppearance(FinderBetaAppearance(rawValue: UserDefaults.standard.string(forKey: "finderBetaAppearance") ?? "") ?? .system)
         bar.menu = menu
         item = bar
+        mountLog.info("stage=startup outcome=menu_ready")
+        if lease == nil {
+            prepareStartup(recover: recover)
+        } else {
+            beginReadySession()
+        }
+    }
+
+    private static func recoverStartupLease() throws -> FinderBetaExclusiveLease {
+        let lease = try FinderBetaExclusiveLease()
+        try FinderVolume.recoverStaleMounts(holding: lease)
+        return lease
+    }
+
+    private func prepareStartup(recover: @escaping () throws -> FinderBetaExclusiveLease) {
+        guard lease == nil, !preparingStartup else { return }
+        preparingStartup = true
+        status.title = "Checking for previous Finder volumes…"
+        refreshActions()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = Result { try recover() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.preparingStartup = false
+                switch result {
+                case .success(let lease):
+                    self.lease = lease
+                    mountLog.info("stage=startup outcome=ready")
+                    self.beginReadySession()
+                case .failure(let error):
+                    let reason = error as? FinderBetaError
+                    if reason == .sessionBusy {
+                        self.status.title = "Mountora session unavailable · Manual Retry"
+                    } else {
+                        self.status.title = "Finder volume recovery failed · Manual Retry"
+                    }
+                    mountLog.error("stage=startup outcome=failed reason=\(String(describing: reason), privacy: .public)")
+                    self.refreshActions()
+                }
+            }
+        }
+    }
+
+    private func beginReadySession() {
         refreshActions()
         if let endpoint = guardedEndpoint { mountGuarded(endpoint) }
         #if PERSONAL_USE
@@ -630,7 +680,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if MOUNTORA_UPDATER
         guard !updateHandoff else { return false }
         #endif
-        return guardedEndpoint == nil && volume == nil && process == nil && !busy && !sleeping &&
+        return lease != nil && guardedEndpoint == nil && volume == nil && process == nil && !busy && !sleeping &&
             !quitPending && !sampling && adbTask == nil && sessionStatus.state != .uncertainWrite
     }
 
@@ -885,7 +935,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func beginAttachmentMonitoring() {
-        guard safetyReviewed, guardedEndpoint == nil, !sleeping, attachmentTimer == nil else { return }
+        guard lease != nil, safetyReviewed, guardedEndpoint == nil, !sleeping, attachmentTimer == nil else { return }
         let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in self?.observeAttachment() }
         timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
@@ -1060,7 +1110,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updateStorage(nil)
         }
         startItem.isHidden = true
-        safetyItem.isHidden = safetyReviewed || guardedEndpoint != nil
+        safetyItem.isHidden = lease == nil || safetyReviewed || guardedEndpoint != nil
         largeUploadItem?.isHidden = guardedEndpoint != nil
         largeUploadItem?.title = largeUploadTask == nil ? "Upload a Verified Copy…" : "Cancel Upload"
         largeUploadItem?.isEnabled = largeUploadTask != nil || (!busy && !sleeping && !sessionFailed && volume?.isMounted == true)
@@ -1079,7 +1129,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         openItem.isEnabled = !busy && !sleeping && !sessionFailed && volume?.isMounted == true
         ejectItem.isEnabled = !busy && volume != nil
-        recoveryItem.isHidden = !sessionFailed
+        recoveryItem.isHidden = !sessionFailed && (lease != nil || preparingStartup)
         #if PERSONAL_READ_ONLY
         let active = connectionMode == .advanced ? "ADB" :
             (volume == nil ? connectionMode.rawValue :
@@ -1089,7 +1139,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configureADBItem.isEnabled = modeSwitchAllowed
         for item in modeItems {
             item.state = item.title == connectionMode.rawValue ? .on : .off
-            item.isEnabled = !busy && !sleeping && !quitPending
+            item.isEnabled = lease != nil && !busy && !sleeping && !quitPending
         }
         adbDownloadItem.isHidden = connectionMode != .advanced
         adbDownloadItem.title = adbTask == nil ? "Download from Android…" : "Cancel Download"
@@ -1114,6 +1164,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         #endif
         #endif
+        if lease == nil {
+            startItem.isHidden = true
+            retryItem.isHidden = preparingStartup
+            retryItem.isEnabled = !preparingStartup && !sleeping
+        }
     }
 
     #if PERSONAL_READ_ONLY
@@ -1230,7 +1285,13 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     #endif
 
-    @objc private func start() { startConnection(automatic: false) }
+    @objc private func start() {
+        if lease == nil {
+            prepareStartup(recover: Self.recoverStartupLease)
+        } else {
+            startConnection(automatic: false)
+        }
+    }
 
     #if MOUNTORA_UPLOAD_TRIAL
     private static var adbUploadAgentDigest: String? {
@@ -1314,6 +1375,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
 
     private func startConnection(automatic: Bool, uploadTrial requestedUploadTrial: Bool = false) {
+        guard let lease else { return }
         let advanced: (URL, String)?
         #if PERSONAL_READ_ONLY
         advanced = connectionMode == .advanced ? advancedTarget : nil
@@ -1461,6 +1523,37 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     #endif
+
+    static func verifyStartupRecovery() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let menu = FinderBetaMenu()
+        let resume = DispatchSemaphore(value: 0)
+        defer { resume.signal() }
+
+        menu.finishLaunching {
+            guard !Thread.isMainThread, resume.wait(timeout: .now() + 3) == .success else {
+                throw FinderBetaError.serviceUnavailable
+            }
+            throw FinderBetaError.sessionBusy
+        }
+        guard menu.item?.button?.image != nil, menu.preparingStartup, menu.retryItem.isHidden,
+              menu.attachmentTimer == nil, !menu.openItem.isEnabled,
+              menu.applicationShouldTerminate(app) == .terminateNow else {
+            throw FinderBetaError.unexpectedVolume
+        }
+        resume.signal()
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        while menu.preparingStartup && ProcessInfo.processInfo.systemUptime < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.025))
+        }
+        guard menu.status.title == "Mountora session unavailable · Manual Retry",
+              !menu.retryItem.isHidden, menu.retryItem.isEnabled, !menu.recoveryItem.isHidden,
+              menu.attachmentTimer == nil else {
+            throw FinderBetaError.unexpectedVolume
+        }
+        print("PASS menu stays available during startup recovery and offers retry after failure")
+    }
 
     static func verifyAutomaticLifecycle(lease: FinderBetaExclusiveLease) throws {
         // An exit can race a STATUS or SUSPEND command. The write must throw,
@@ -2258,6 +2351,10 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #endif
 
     @objc private func showRecovery() {
+        if lease == nil {
+            notice("Quit any other copy of Mountora. If a previous Mountora volume is still visible in Finder, finish any transfers and eject it. Then choose Manual Retry.")
+            return
+        }
         if Self.personal {
             #if PERSONAL_READ_ONLY
             notice("Stop the copy in Finder, eject if mounted, then reconnect, unlock Android and choose File Transfer. Choose Manual Retry if needed. Check the Mac destination for partial files before retrying. Nothing is queued for upload.")
@@ -2386,6 +2483,17 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         #endif
+        #if PERSONAL_USE && PERSONAL_AGENT_TEST
+        if CommandLine.arguments == [CommandLine.arguments[0], "--offline-startup-recovery"] {
+            try FinderBetaMenu.verifyStartupRecovery()
+            return
+        }
+        #endif
+        if CommandLine.arguments.count == 1 {
+            let menu = FinderBetaMenu()
+            runMenu(menu)
+            return
+        }
         let lease = try FinderBetaExclusiveLease()
         try FinderVolume.recoverStaleMounts(holding: lease)
         defer { withExtendedLifetime(lease) {} }
@@ -2512,12 +2620,10 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         #endif
-        let app = NSApplication.shared
+        #if !PERSONAL_USE || (PERSONAL_AGENT_TEST && MOUNTORA_EDIT_COPY)
         let args = Array(CommandLine.arguments.dropFirst())
         let endpoint: FinderEndpoint?
         switch args {
-        case []:
-            endpoint = nil
         #if PERSONAL_AGENT_TEST && MOUNTORA_EDIT_COPY
         case ["--offline-edit-copy-mount"], ["--offline-edit-copy-recover"]:
             endpoint = nil
@@ -2535,9 +2641,19 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.configureEditCopyFixture(mounted: fixture == "--offline-edit-copy-mount")
         }
         #endif
-        app.delegate = menu
-        app.setActivationPolicy(.accessory)
-        withExtendedLifetime(menu) { app.run() }
+        runMenu(menu)
+        #else
+        throw FinderBetaError.invalidSession
+        #endif
+    }
+
+    private static func runMenu(_ menu: FinderBetaMenu) {
+        let app = NSApplication.shared
+        withExtendedLifetime(menu) {
+            app.delegate = menu
+            app.setActivationPolicy(.accessory)
+            app.run()
+        }
     }
     private static func verifyMenuStatus() throws {
         let decoder = JSONDecoder()

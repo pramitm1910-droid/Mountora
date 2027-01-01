@@ -12,6 +12,8 @@ MACDROIDBRIDGE_PYTHON_FRAMEWORK=/absolute/path/to/Python.framework/Versions/3.14
 codesign --verify --deep --strict "$out/payload/Mountora.app"
 ```
 
+For a branded build, set `MOUNTORA_BRANDING_DIR` to the directory containing the reserved `Mountora.icns` and `MenuBarTemplate.png` files. The build verifies both against the manifests in [branding](branding/).
+
 Standard and Hybrid mount Android storage read-only. Advanced mounts with new-file uploads enabled. Standard is the default connection mode. To qualify uploads, connect an arm64 Android phone by USB, authorize USB debugging, and install the helper from the verified app with Google Platform-Tools.
 
 ```sh

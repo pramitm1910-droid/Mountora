@@ -39,8 +39,17 @@ if [ "$adb_create_only" = 1 ]; then app="$output/payload/Mountora.app"; fi
 resources="$app/Contents/Resources"
 mkdir "$output/payload"
 mkdir -p "$app/Contents/MacOS" "$resources"
+branding_dir=${MOUNTORA_BRANDING_DIR:-"$source/../branding"}
+if [ -n "${MOUNTORA_BRANDING_DIR:-}" ]; then
+    # Explicitly branded builds must include both reviewed assets.
+    (
+        cd "$branding_dir"
+        /usr/bin/shasum -a 256 -c "$source/../branding/Mountora.icns.sha256" \
+            "$source/../branding/MenuBarTemplate.png.sha256"
+    )
+fi
 for asset in Mountora.icns MenuBarTemplate.png; do
-    if [ -f "$source/../branding/$asset" ]; then cp "$source/../branding/$asset" "$resources/"; fi
+    if [ -f "$branding_dir/$asset" ]; then cp "$branding_dir/$asset" "$resources/"; fi
 done
 cp "$source/../legal/FIRST-PARTY-LICENSE.txt" "$resources/"
 cp "$source/MacdroidBridgeApp/FinderBeta/extract-update.py" "$resources/"
