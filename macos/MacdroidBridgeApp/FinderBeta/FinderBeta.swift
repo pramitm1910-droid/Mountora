@@ -456,7 +456,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastADBProbe: Double = 0
     #endif
     private var menuVisible = false
-    #if MOUNTORA_UPLOAD_TRIAL
+    #if MOUNTORA_UPLOAD_TRIAL && !MOUNTORA_ADB_CREATE_ONLY
     private var uploadTrialItem: NSMenuItem!
     #endif
     private var retryAvailable = false
@@ -560,12 +560,8 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         openItem = add("Open in Finder", #selector(openFinder), to: menu)
         ejectItem = add("Eject", #selector(eject), to: menu)
-        #if MOUNTORA_UPLOAD_TRIAL
-        #if MOUNTORA_ADB_CREATE_ONLY
-        uploadTrialItem = add("Enable New-File Uploads…", #selector(confirmUploadTrial), to: menu)
-        #else
+        #if MOUNTORA_UPLOAD_TRIAL && !MOUNTORA_ADB_CREATE_ONLY
         uploadTrialItem = add("Enable Disposable Finder Uploads…", #selector(confirmUploadTrial), to: menu)
-        #endif
         #endif
         #if MOUNTORA_EDIT_COPY
         _ = add("Install Edit a Copy Quick Action…", #selector(installEditCopyAction), to: menu)
@@ -660,7 +656,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func connectionHelp() {
         #if MOUNTORA_ADB_CREATE_ONLY
-        let scope = "New-file uploads are available only in Advanced mode. Copy into Phone → Download. Existing Android files cannot be changed from Finder."
+        let scope = "Advanced mounts with new-file uploads enabled. Copy nonempty files up to 8 MiB into Phone → Download. Existing Android files cannot be changed from Finder. Standard and Hybrid mount read-only."
         #elseif MOUNTORA_UPLOAD_TRIAL
         let scope = "Finder cannot delete, move or rename files on Android. Manage existing files on the phone."
         #else
@@ -988,7 +984,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case (.ready, "failed"): status.title = "Upload interrupted or refused"
             case (.ready, "inspect"): status.title = "Upload unconfirmed · Inspect Download for a partial file"
             #if MOUNTORA_ADB_CREATE_ONLY
-            case (.ready, _): status.title = "Uploads enabled · New files only"
+            case (.ready, _): status.title = "ADB connected · New-file uploads to Download"
             #else
             case (.ready, _): status.title = "Experimental Finder uploads enabled · Disposable files only"
             #endif
@@ -1098,18 +1094,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         adbDownloadItem.isHidden = connectionMode != .advanced
         adbDownloadItem.title = adbTask == nil ? "Download from Android…" : "Cancel Download"
         adbDownloadItem.isEnabled = adbTask != nil || modeSwitchAllowed
-        #if MOUNTORA_ADB_CREATE_ONLY
-        retryItem.title = connectionMode == .advanced ? "Connect Read-Only" : "Manual Retry"
-        #endif
         if connectionMode == .advanced {
             retryItem.isHidden = volume != nil
-            #if MOUNTORA_ADB_CREATE_ONLY
-            retryItem.isEnabled = modeSwitchAllowed && advancedTarget != nil
-            #else
             retryItem.isEnabled = canStart
-            #endif
         }
-        #if MOUNTORA_UPLOAD_TRIAL
+        #if MOUNTORA_UPLOAD_TRIAL && !MOUNTORA_ADB_CREATE_ONLY
         #if MOUNTORA_MTP_UPLOAD_TRIAL
         uploadTrialItem.isHidden = false
         uploadTrialItem.isEnabled = modeSwitchAllowed &&
@@ -1150,7 +1139,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.scanningAttachment = false
                 guard self.connectionMode == .advanced, !self.sleeping, !self.quitPending else { return }
                 #if MOUNTORA_ADB_CREATE_ONLY
-                // Ignore probes that finish while a consent dialog, mount, or eject is in progress.
+                // Ignore probes that finish while a mount or eject is in progress.
                 guard !self.busy else { return }
                 #endif
                 if let adb, answer?.status == 0, let key, key.count == 64 {
@@ -1160,16 +1149,12 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.eject()
                     }
                     self.advancedTarget = (adb, key)
-                    #if MOUNTORA_ADB_CREATE_ONLY
-                    if self.volume == nil, targetChanged, !self.sessionFailed {
-                        self.status.title = "ADB ready · Connect Read-Only or Enable New-File Uploads"
-                    }
-                    #else
                     if self.volume == nil { self.startConnection(automatic: true) }
-                    #endif
                 } else {
                     self.advancedTarget = nil
+                    #if !MOUNTORA_ADB_CREATE_ONLY
                     self.advancedAttempt = nil
+                    #endif
                     if self.awaitingFinderEject { return }
                     if self.volume != nil {
                         self.updateStatus(FinderBetaStatus(state: .usbLost))
@@ -1256,6 +1241,7 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
     }
 
+    #if !MOUNTORA_ADB_CREATE_ONLY
     @objc private func confirmUploadTrial() {
         #if MOUNTORA_MTP_UPLOAD_TRIAL
         if connectionMode == .standard {
@@ -1285,9 +1271,6 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let advancedKey = advancedTarget?.1
         let interface = attachment.interface
         guard modeSwitchAllowed else { return }
-        #if MOUNTORA_ADB_CREATE_ONLY
-        guard mode == .advanced, advancedKey != nil else { return }
-        #else
         if mode == .advanced {
             guard advancedKey != nil else { return }
         } else if mode == .hybrid {
@@ -1297,7 +1280,6 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
         } else { return }
-        #endif
         let alert = NSAlert()
         let digest = Self.adbUploadAgentDigest ?? ""
         guard digest.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else {
@@ -1307,12 +1289,6 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         alert.alertStyle = .critical
-        #if MOUNTORA_ADB_CREATE_ONLY
-        alert.messageText = "Enable new-file uploads for this session?"
-        alert.informativeText = """
-        Copy nonempty files up to 8 MiB into Phone → Download. Mountora refuses names that already exist and checks the Android copy by SHA-256. The file is visible during transfer. An interruption can leave a partial file on the phone. Check the destination before trying again.
-        """
-        #else
         alert.messageText = mode == .hybrid ? "Enable one experimental Hybrid Finder upload?" : "Enable experimental Finder uploads?"
         let hybridGuidance = mode == .hybrid
             ? " Finder browses over MTP. The same phone’s authorized ADB connection performs the upload. If Finder cannot verify the exact MTP destination afterward, inspect the phone."
@@ -1320,35 +1296,24 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = """
         Use only disposable, nonempty .bin files up to 8 MiB named Mountora-Upload- followed by 16 to 32 lowercase hexadecimal characters. Copy directly into Phone → Download. Mountora creates a new filename exclusively and verifies the finished file by SHA-256. The file is visible while bytes arrive. Cancellation or disconnection can leave an incomplete file. Check the exact destination before taking any further action. The trial will not retry or remove that file. Manage existing files on the phone.\(hybridGuidance)
         """
-        #endif
         alert.addButton(withTitle: "Keep Read-Only")
         alert.addButton(withTitle: "Enable This Session")
         busy = true
-        #if MOUNTORA_ADB_CREATE_ONLY
-        mountLog.info("stage=adb_upload outcome=confirming")
-        #endif
         let consent = alert.runModal() == .alertSecondButtonReturn
         busy = false
         refreshActions()
-        #if MOUNTORA_ADB_CREATE_ONLY
-        if consent { mountLog.info("stage=adb_upload outcome=confirmed") }
-        #endif
         guard consent, modeSwitchAllowed, connectionMode == mode else { return }
         if mode == .advanced {
-            guard advancedTarget?.1 == advancedKey else {
-                #if MOUNTORA_ADB_CREATE_ONLY
-                status.title = "ADB connection changed · Enable uploads again"
-                #endif
-                return
-            }
+            guard advancedTarget?.1 == advancedKey else { return }
         } else {
             guard attachment.interface == interface else { return }
         }
         startConnection(automatic: false, uploadTrial: true)
     }
     #endif
+    #endif
 
-    private func startConnection(automatic: Bool, uploadTrial: Bool = false) {
+    private func startConnection(automatic: Bool, uploadTrial requestedUploadTrial: Bool = false) {
         let advanced: (URL, String)?
         #if PERSONAL_READ_ONLY
         advanced = connectionMode == .advanced ? advancedTarget : nil
@@ -1358,6 +1323,11 @@ final class FinderBetaMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #else
         advanced = nil
+        #endif
+        #if MOUNTORA_ADB_CREATE_ONLY
+        let uploadTrial = advanced != nil
+        #else
+        let uploadTrial = requestedUploadTrial
         #endif
         #if MOUNTORA_UPDATER
         guard !updateHandoff else { return }

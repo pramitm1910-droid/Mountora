@@ -12,14 +12,14 @@ MACDROIDBRIDGE_PYTHON_FRAMEWORK=/absolute/path/to/Python.framework/Versions/3.14
 codesign --verify --deep --strict "$out/payload/Mountora.app"
 ```
 
-The candidate mounts Android storage read-only by default. Standard and Hybrid remain read-only. To qualify uploads, connect an arm64 Android phone by USB, authorize USB debugging, and install the helper from the verified app with Google Platform-Tools.
+Standard and Hybrid mount Android storage read-only. Advanced mounts with new-file uploads enabled. Standard is the default connection mode. To qualify uploads, connect an arm64 Android phone by USB, authorize USB debugging, and install the helper from the verified app with Google Platform-Tools.
 
 ```sh
 sh "/Applications/Mountora.app/Contents/Resources/install-android-upload-helper.sh" \
   /absolute/path/to/platform-tools/adb
 ```
 
-Choose **Advanced**, then **Enable New-File Uploads…**. Copy a nonempty file up to 8 MiB into **Phone → Download**. The app refuses existing names and verifies the final file by SHA-256. Overwrite, editor saves, rename, move, delete, and folder creation are disabled. Cancellation or disconnect can leave a partial file visible on Android. The recovery journal is under `~/.mountora-adb-uploads`. Keep the source if the upload result is uncertain.
+Choose **Advanced (ADB)** and open the mounted phone in Finder. Copy a nonempty file up to 8 MiB into **Phone → Download**. The app refuses existing names and verifies the final file by SHA-256. Overwrite, editor saves, rename, move, delete, and folder creation are disabled. Cancellation or disconnect can leave a partial file visible on Android. The recovery journal is under `~/.mountora-adb-uploads`. Keep the source if the upload result is uncertain.
 
 This build is ad hoc signed. Before a stable release, qualify the exact build on supported Android hardware, including successful Finder uploads, existing-name conflicts, disconnect recovery, and read-only MTP. Sign and notarize the final distribution image and check it on a clean Mac.
 
