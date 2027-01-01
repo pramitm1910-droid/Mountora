@@ -24,7 +24,7 @@ Browse Android storage in Finder over USB. Standard MTP and Hybrid mount Android
 - **Standard (MTP)** and **Hybrid** support browsing and downloads in Finder with read-only mounts.
 - **Advanced (ADB)** supports new-file uploads after you authorize USB debugging and install the included helper. Copy nonempty files up to 8 MiB directly into **Phone → Download** without a session prompt. Overwrite, editing, rename, move, delete, and folder creation are disabled.
 
-**Verified in Finder on a Galaxy S24 FE with macOS 26.6.2.** Standard MTP mounted read-only after a USB reconnect. Finder disabled Paste, a direct write failed, and the test file was absent on Android. A separate Build 51 check confirmed that an Advanced ADB upload completed without a session prompt and matched the Mac original by SHA-256. [Test details](CHANGELOG.md#stable--0210-build-51--2027-01-01)
+**Fresh Build 51 install verified on macOS 26.6.2 with a Galaxy S24 FE.** We reinstalled from the checksum-verified GitHub DMG. Open Anyway worked after we applied download quarantine and authenticated. Advanced ADB uploaded a new file in Finder without an enable-uploads prompt, and its SHA-256 matched the Mac original. Standard MTP stayed read-only and Finder disabled Paste. The Mac kept its existing Mountora preferences, and the phone already had the Android helper. [Test details](CHANGELOG.md#stable--0210-build-51--2027-01-01)
 
 [![CI](https://github.com/pramitm1910-droid/Mountora/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pramitm1910-droid/Mountora/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/pramitm1910-droid/Mountora/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/pramitm1910-droid/Mountora/actions/workflows/security.yml)
